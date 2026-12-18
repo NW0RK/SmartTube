@@ -5,6 +5,37 @@
     <string name="mobile_download_install_message">Download opens YTDLnis on your phone. Install it separately, then try again.</string>
     <string name="mobile_download_install">Get YTDLnis</string>
     <string name="mobile_watch_comments">Comments</string>
+    <color name="mobile_link">#65B8FF</color>
+    <color name="mobile_sheet_grip">#666666</color>
+    <dimen name="mobile_sheet_corner">16dp</dimen>
+    <dimen name="mobile_reading_size">15sp</dimen>
+    <dimen name="mobile_sheet_max_width">560dp</dimen>
+    <string name="mobile_replies">Replies</string>
+    <string name="mobile_read_more">Read more</string>
+    <string name="mobile_show_less">Show less</string>
+    <string name="mobile_comments_error">Couldn’t load comments</string>
+    <string name="mobile_share_close">Close share options</string>
+    <string name="mobile_copy_link">Copy link</string>
+    <string name="mobile_link_copied">Link copied</string>
+    <string name="mobile_share_qr">QR code</string>
+    <string name="mobile_share_embed">Embed</string>
+    <string name="mobile_start_at">Start at %1$s</string>
+    <string name="mobile_video_actions">Video actions</string>
+    <string name="mobile_playback_actions">Playback</string>
+    <string name="mobile_playback_speed">Playback speed</string>
+    <string name="mobile_advanced_actions">Advanced controls</string>
+    <string name="mobile_watch_later_action">Save to Watch Later</string>
+    <string name="mobile_save_playlist_action">Save to playlist</string>
+    <string name="mobile_subscription_action">Change subscription</string>
+    <item name="mobile_playback_actions" type="id"/>
+    <item name="mobile_watch_more" type="id"/>
+    <item name="mobile_comment_body" type="id"/>
+    <item name="mobile_comment_replies" type="id"/>
+    <item name="mobile_comment_like" type="id"/>
+    <item name="mobile_comment_expand" type="id"/>
+    <item name="mobile_description_text" type="id"/>
+    <item name="mobile_sheet_heading" type="id"/>
+    <item name="mobile_share_time" type="id"/>
     <string name="mobile_video_like_count">%1$s likes</string>
     <string name="mobile_video_options_close">Close video options</string>
     <string name="mobile_comments_close">Close comments</string>
@@ -45,7 +76,7 @@
     <item name="mobile_mini_close" type="id"/>
     <item name="mobile_mini_play" type="id"/>
     <string name="mobile_live_chat">Live chat</string>
-    <string name="mobile_watch_more">more</string>
+    <string name="mobile_watch_more">…more</string>
     <string name="mobile_watch_options">Playback settings</string>
     <string name="mobile_watch_previous">Previous video</string>
     <string name="mobile_watch_next">Next video</string>

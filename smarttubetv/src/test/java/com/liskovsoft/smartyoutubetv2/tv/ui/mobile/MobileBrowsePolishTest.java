@@ -122,19 +122,19 @@ public class MobileBrowsePolishTest {
     public void navigationAndChipsExposeSelectionAndDisabledState() {
         Context c = context();
         Button tab = MobileUi.browseNavigation(c, R.drawable.icon_home, "Home", () -> {});
-        assertEquals("Home", tab.getText().toString());
+        assertEquals("", tab.getText().toString());
         assertEquals("Home", tab.getContentDescription());
-        assertNotNull(tab.getCompoundDrawables()[1]);
+        assertNotNull(tab.getForeground());
         LinearLayout navigation = new LinearLayout(c);
         MobileUi.addNavigation(navigation, tab);
         LinearLayout.LayoutParams spacing = (LinearLayout.LayoutParams) tab.getLayoutParams();
         assertEquals(0, spacing.width);
         assertEquals(1f, spacing.weight, 0f);
-        assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, spacing.height);
+        assertEquals(c.getResources().getDimensionPixelSize(R.dimen.mobile_nav_min_height), spacing.height);
         assertTrue(tab.getMinHeight() >= MobileUi.dp(c, 48));
         MobileUi.navigationState(tab, true);
         assertTrue(tab.isSelected());
-        assertEquals(android.graphics.Color.WHITE, tab.getCurrentTextColor());
+        assertEquals("Home", tab.getContentDescription());
         MobileUi.navigationState(tab, false);
         assertFalse(tab.isSelected());
         tab.setEnabled(false);

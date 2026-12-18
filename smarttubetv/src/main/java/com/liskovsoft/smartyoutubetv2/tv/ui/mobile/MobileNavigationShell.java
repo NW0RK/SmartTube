@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.*;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -16,8 +17,9 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.tv.R;
+import java.util.function.IntConsumer;
 
-/** Opaque navigation reserves measured space, including font scaling and window insets. */
+/** Shares the visible part of the bottom bar's height between the feed and mini-player. */
 final class MobileNavigationShell extends FrameLayout {
     static final String DESTINATION = "mobile_destination";
     static final int YOU = -2;
@@ -28,6 +30,9 @@ final class MobileNavigationShell extends FrameLayout {
     }
     private final View content;
     private final LinearLayout navigation;
+    private final int scrollThreshold;
+    private int scrollDistance;
+    private View hiddenBy;
     private boolean keyboard;
     private MobileMiniPlayer mini;
 
@@ -35,6 +40,7 @@ final class MobileNavigationShell extends FrameLayout {
         super(c);
         this.content = content;
         this.navigation = navigation;
+        scrollThreshold = ViewConfiguration.get(c).getScaledTouchSlop();
         setId(R.id.mobile_navigation_shell);
         setBackgroundColor(Color.BLACK);
         addView(content, new LayoutParams(-1, -1));
@@ -76,12 +82,64 @@ final class MobileNavigationShell extends FrameLayout {
                 getWindowVisibleDisplayFrame(visible);
                 setKeyboardVisible(getRootView().getHeight() - visible.bottom > MobileUi.dp(c, 160));
             }
+            if (hiddenBy != null && (!hiddenBy.isShown() || !hiddenBy.canScrollVertically(-1)))
+                showNavigation();
         });
     }
 
+    // Observe only consumed, vertical nested scrolls. Restoring an offset and swiping
+    // horizontally through a shelf must leave the bar alone.
+    @Override public boolean onStartNestedScroll(View child, View target, int axes) {
+        return !keyboard && (axes & SCROLL_AXIS_VERTICAL) != 0 && child == content;
+    }
+
+    @Override public void onNestedScrollAccepted(View child, View target, int axes) {
+        super.onNestedScrollAccepted(child, target, axes);
+        scrollDistance = 0;
+    }
+
+    @Override public void onNestedScroll(View target, int dx, int dy, int remainingX, int remainingY) {
+        if (keyboard || dy == 0) return;
+        if (dy < 0 || !target.canScrollVertically(-1)) {
+            scrollDistance = 0;
+            showNavigation();
+        } else if (hiddenBy == null && (scrollDistance += dy) >= scrollThreshold) {
+            hiddenBy = target;
+            slideNavigation(false);
+        }
+    }
+
+    void showNavigation() {
+        if (hiddenBy == null) return;
+        hiddenBy = null;
+        slideNavigation(true);
+    }
+
+    private void slideNavigation(boolean show) {
+        navigation.animate().cancel();
+        navigation.setVisibility(VISIBLE);
+        float end = show ? 0 : navigation.getMeasuredHeight();
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            navigation.setTranslationY(end);
+            navigation.setVisibility(show ? VISIBLE : GONE);
+            requestLayout();
+            return;
+        }
+        navigation.animate().translationY(end)
+                .setDuration(getResources().getInteger(R.integer.mobile_motion_navigation))
+                .setInterpolator(new android.view.animation.PathInterpolator(.2f, 0, 0, 1))
+                .setUpdateListener(animation -> requestLayout())
+                .withEndAction(() -> {
+                    if (!show) navigation.setVisibility(GONE);
+                }).start();
+    }
+
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        if (!keyboard) measureChildWithMargins(navigation, widthSpec, 0, heightSpec, 0);
-        int clearance = keyboard ? 0 : navigation.getMeasuredHeight();
+        int clearance = 0;
+        if (navigation.getVisibility() == VISIBLE) {
+            measureChildWithMargins(navigation, widthSpec, 0, heightSpec, 0);
+            clearance = Math.max(0, navigation.getMeasuredHeight() - Math.round(navigation.getTranslationY()));
+        }
         ((LayoutParams) content.getLayoutParams()).bottomMargin = clearance;
         if (mini != null) ((LayoutParams) mini.getLayoutParams()).bottomMargin = clearance;
         super.onMeasure(widthSpec, heightSpec);
@@ -97,6 +155,10 @@ final class MobileNavigationShell extends FrameLayout {
     void setKeyboardVisible(boolean visible) {
         if (keyboard == visible) return;
         keyboard = visible;
+        navigation.animate().cancel();
+        hiddenBy = null;
+        scrollDistance = 0;
+        navigation.setTranslationY(0f);
         navigation.setVisibility(visible ? GONE : VISIBLE);
         requestLayout();
     }
@@ -119,26 +181,37 @@ final class MobileNavigationShell extends FrameLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        navigation.animate().cancel();
         releasePlayer();
         super.onDetachedFromWindow();
     }
 
     static LinearLayout destinations(MobileActivity activity) {
-        LinearLayout row = new LinearLayout(activity);
-        addDestination(row, activity, R.drawable.icon_home, R.string.header_home, MediaGroup.TYPE_HOME);
-        addDestination(row, activity, R.drawable.mobile_subscriptions, R.string.header_subscriptions,
-                MediaGroup.TYPE_SUBSCRIPTIONS);
-        addDestination(row, activity, R.drawable.ic_user, R.string.mobile_you, YOU);
-        return row;
-    }
-
-    private static void addDestination(LinearLayout row, MobileActivity activity, int icon, int label, int destination) {
-        MobileUi.addNavigation(row, MobileUi.browseNavigation(activity, icon, activity.getString(label), () -> {
+        return destinations(activity, destination -> {
             Intent intent = new Intent(activity, MobileBrowseActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             intent.putExtra(DESTINATION, destination);
             activity.startActivity(intent);
-        }));
+        });
+    }
+
+    static LinearLayout destinations(Context c, IntConsumer select) {
+        LinearLayout row = new LinearLayout(c);
+        row.setId(R.id.mobile_tab_bar);
+        addDestination(row, R.id.mobile_nav_home, R.drawable.mobile_home, R.string.header_home,
+                () -> select.accept(MediaGroup.TYPE_HOME));
+        addDestination(row, R.id.mobile_nav_music, R.drawable.mobile_music, R.string.header_music,
+                () -> select.accept(MediaGroup.TYPE_MUSIC));
+        addDestination(row, R.id.mobile_nav_you, R.drawable.mobile_account, R.string.mobile_you,
+                () -> select.accept(YOU));
+        return row;
+    }
+
+    private static void addDestination(LinearLayout row, int id, int icon, int label, Runnable action) {
+        Context c = row.getContext();
+        Button button = MobileUi.browseNavigation(c, icon, c.getString(label), action);
+        button.setId(id);
+        MobileUi.addNavigation(row, button);
     }
 
     static void accountAvatar(Button button) {

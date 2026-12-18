@@ -31,7 +31,10 @@ public abstract class MobileActivity extends MotherActivity {
         stopWatchForBrowsing();
         getViewManager().addTop(this);
         MobileNavigationShell shell = findViewById(R.id.mobile_navigation_shell);
-        if (shell != null) shell.resumePlayer();
+        if (shell != null) {
+            shell.showNavigation();
+            shell.resumePlayer();
+        }
         android.view.View player = findViewById(R.id.mobile_return_to_player);
         if (player != null) player.setVisibility(MobilePlaybackService.hasSession() ? android.view.View.VISIBLE : android.view.View.GONE);
     }

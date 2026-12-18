@@ -56,7 +56,7 @@ public class MobileChannelActivity extends MobileActivity implements ChannelView
             menu.setOnClickListener(v -> {
                 Video channel = presenter.getChannel();
                 if (channel == null) return;
-                MobileDialogActivity.requestPopup(v, MobileChannelHeader.name(this, channel, presenter.getChannelId()).toString());
+                MobileDialogActivity.requestPopup(v, channel.getTitle());
                 presenter.onVideoItemLongClicked(channel);
             });
             toolbar.addView(menu, new LinearLayout.LayoutParams(target, target));

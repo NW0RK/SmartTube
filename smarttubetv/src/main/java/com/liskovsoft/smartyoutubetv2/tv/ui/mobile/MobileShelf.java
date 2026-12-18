@@ -44,6 +44,7 @@ final class MobileShelf extends HorizontalScrollView {
                 View card = channels ? channel(item) : video(item);
                 card.setOnClickListener(v -> open.accept(item));
                 card.setOnLongClickListener(v -> {
+                    MobileDialogActivity.requestPopup(v, item.getTitle());
                     menu.accept(item);
                     return true;
                 });

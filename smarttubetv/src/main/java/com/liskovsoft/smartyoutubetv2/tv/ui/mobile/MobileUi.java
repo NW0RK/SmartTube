@@ -24,6 +24,19 @@ final class MobileUi {
         return surface;
     }
 
+    static GradientDrawable circle(Context c, int color) {
+        GradientDrawable surface = rounded(c, color);
+        surface.setShape(GradientDrawable.OVAL);
+        return surface;
+    }
+
+    /** Compact pill with room for a 48dp tap target and scaled labels. */
+    static android.graphics.drawable.InsetDrawable actionSurface(Context c, boolean transparent) {
+        int fill = transparent ? Color.TRANSPARENT : c.getColor(R.color.mobile_surface_raised);
+        return new android.graphics.drawable.InsetDrawable(shapeStates(c, fill, fill, false, 28),
+                0, dp(c, 6), 0, dp(c, 6));
+    }
+
     private static GradientDrawable feedbackShape(Context c, int color, int radius) {
         GradientDrawable shape = rounded(c, color);
         shape.setCornerRadius(dp(c, radius));
@@ -76,23 +89,15 @@ final class MobileUi {
 
     static void navigationState(Button button, boolean selected) {
         button.setSelected(selected);
-        if (!Boolean.TRUE.equals(button.getTag(R.id.mobile_navigation_avatar))) {
-            Object normal = button.getTag(R.id.mobile_navigation_icon);
-            if (normal instanceof Integer) {
-                int icon = (Integer) normal;
-                if (selected && icon == R.drawable.mobile_home) icon = R.drawable.mobile_home_active;
-                else if (selected && icon == R.drawable.mobile_subscriptions) icon = R.drawable.mobile_subscriptions_active;
-                else if (selected && icon == R.drawable.mobile_history) icon = R.drawable.mobile_history_active;
-                else if (selected && icon == R.drawable.mobile_account) icon = R.drawable.mobile_account_active;
-                navigationIcon(button, button.getContext().getDrawable(icon).mutate());
-            }
-        }
-        int color = selected ? Color.WHITE : button.getContext().getColor(R.color.mobile_text_secondary);
-        button.setTextColor(color);
-        if (button.getForeground() != null && !Boolean.TRUE.equals(button.getTag(R.id.mobile_navigation_avatar)))
-            button.getForeground().setTint(color);
-        for (android.graphics.drawable.Drawable icon : button.getCompoundDrawables())
-            if (icon != null && !Boolean.TRUE.equals(button.getTag(R.id.mobile_navigation_avatar))) icon.setTint(color);
+        if (Boolean.TRUE.equals(button.getTag(R.id.mobile_navigation_avatar))) return;
+        int icon = (Integer) button.getTag(R.id.mobile_navigation_icon);
+        if (selected && icon == R.drawable.mobile_home) icon = R.drawable.mobile_home_active;
+        else if (selected && icon == R.drawable.mobile_music) icon = R.drawable.mobile_music_active;
+        else if (selected && icon == R.drawable.mobile_account) icon = R.drawable.mobile_account_active;
+        Context c = button.getContext();
+        android.graphics.drawable.Drawable drawable = androidx.core.content.ContextCompat.getDrawable(c, icon).mutate();
+        drawable.setTint(c.getColor(selected ? R.color.mobile_text_primary : R.color.mobile_text_secondary));
+        navigationIcon(button, drawable);
     }
 
     static ImageButton browseIcon(Context c, int icon, String label, Runnable action) {
@@ -162,6 +167,14 @@ final class MobileUi {
         return v;
     }
 
+    static TextView readingText(Context c, CharSequence text) {
+        TextView view = new TextView(c);
+        view.setText(text);
+        view.setTextColor(c.getColor(R.color.mobile_text_primary));
+        view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, c.getResources().getDimension(R.dimen.mobile_reading_size));
+        return view;
+    }
+
     static Button button(Context c, CharSequence title, Runnable action) {
         Button b = new Button(c);
         b.setText(title);
@@ -200,33 +213,28 @@ final class MobileUi {
         return button;
     }
 
-    static Button navigationButton(Context c, int icon, String label, Runnable action) {
+    static Button browseNavigation(Context c, int icon, String label, Runnable action) {
         if (icon == R.drawable.icon_home) icon = R.drawable.mobile_home;
-        else if (icon == R.drawable.icon_subscriptions) icon = R.drawable.mobile_subscriptions;
+        else if (icon == R.drawable.icon_music) icon = R.drawable.mobile_music;
         else if (icon == R.drawable.ic_user) icon = R.drawable.mobile_account;
-        Button button = button(c, label, action);
+        Button button = button(c, "", action);
         button.setContentDescription(label);
+        button.setTooltipText(label);
         button.setTag(R.id.mobile_navigation_icon, icon);
-        button.setBackgroundColor(Color.TRANSPARENT);
-        button.setPadding(0, dp(c, 4), 0, dp(c, 4));
-        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
-                c.getResources().getDimension(R.dimen.mobile_nav_label_size));
-        button.setGravity(Gravity.CENTER);
-        button.setIncludeFontPadding(false);
-        button.setCompoundDrawablePadding(dp(c, 3));
-        button.setMaxLines(2);
-        button.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        android.graphics.drawable.Drawable drawable = c.getDrawable(icon).mutate();
-        drawable.setTint(Color.WHITE);
-        drawable.setBounds(0, 0, dp(c, 24), dp(c, 24));
-        button.setCompoundDrawables(null, drawable, null, null);
+        button.setPadding(0, 0, 0, 0);
+        button.setBackground(shapeStates(c, Color.TRANSPARENT, 0, false, 12));
+        button.setStateListAnimator(null);
+        navigationState(button, false);
         return button;
     }
 
     static void centerIcon(Button button, String name, int size) {
-        int px = dp(button.getContext(), size);
+        centerIcon(button, new MobilePlayerIcon(name), dp(button.getContext(), size));
+    }
+
+    private static void centerIcon(Button button, android.graphics.drawable.Drawable drawable, int px) {
         android.graphics.drawable.LayerDrawable icon = new android.graphics.drawable.LayerDrawable(
-                new android.graphics.drawable.Drawable[] {new MobilePlayerIcon(name)});
+                new android.graphics.drawable.Drawable[] {drawable});
         icon.setLayerSize(0, px, px);
         icon.setLayerGravity(0, Gravity.CENTER);
         button.setText("");
@@ -317,22 +325,8 @@ final class MobileUi {
         row.addView(button, p);
     }
 
-    static Button browseNavigation(Context c, int icon, String label, Runnable action) {
-        Button button = navigationButton(c, icon, label, action);
-        button.setContentDescription(label);
-        navigationIcon(button, c.getDrawable((Integer) button.getTag(R.id.mobile_navigation_icon)).mutate());
-        button.setMinHeight(dp(c, 48));
-        button.setMinimumHeight(dp(c, 48));
-        button.setCompoundDrawablePadding(dp(c, 4));
-        button.setBackground(shapeStates(c, Color.TRANSPARENT, Color.TRANSPARENT, false, 12));
-        return button;
-    }
-
     static void navigationIcon(Button button, android.graphics.drawable.Drawable drawable) {
-        int size = dp(button.getContext(), 24);
-        drawable.setBounds(0, 0, size, size);
-        button.setCompoundDrawables(null, drawable, null, null);
-        button.setPadding(0, dp(button.getContext(), 5), 0, dp(button.getContext(), 5));
+        centerIcon(button, drawable, button.getResources().getDimensionPixelSize(R.dimen.mobile_icon_size));
     }
 
     static void addSeparator(LinearLayout row) {
@@ -373,7 +367,8 @@ final class MobileUi {
     static Button menuRow(Context c, CharSequence title, int iconRes, Runnable action) {
         Button row = button(c, title, action);
         menuControl(row);
-        android.graphics.drawable.Drawable icon = iconRes > 0 ? c.getDrawable(iconRes).mutate() : null;
+        android.graphics.drawable.Drawable icon = iconRes > 0
+                ? androidx.core.content.ContextCompat.getDrawable(c, iconRes).mutate() : null;
         if (icon != null) {
             icon.setBounds(0, 0, dp(c, 24), dp(c, 24));
             icon.setTint(Color.WHITE);
@@ -437,12 +432,8 @@ final class MobileUi {
     }
 
     static void addNavigation(LinearLayout row, Button button) {
-        boolean longLabel = Integer.valueOf(R.drawable.mobile_subscriptions)
-                .equals(button.getTag(R.id.mobile_navigation_icon));
-        android.content.res.Configuration config = row.getResources().getConfiguration();
-        float weight = longLabel && (config.screenWidthDp < 360 || config.fontScale >= 1.4f) ? 1.8f : 1f;
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, weight);
-        row.addView(button, params);
+        int height = row.getResources().getDimensionPixelSize(R.dimen.mobile_nav_min_height);
+        row.addView(button, new LinearLayout.LayoutParams(0, height, 1f));
     }
 
     static void styleInput(EditText input) {

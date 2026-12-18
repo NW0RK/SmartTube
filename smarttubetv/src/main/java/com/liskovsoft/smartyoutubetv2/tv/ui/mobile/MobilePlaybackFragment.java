@@ -29,8 +29,10 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.playback.actions.*;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.previewtimebar.StoryboardManager;
 
 import java.util.*;
+import java.util.regex.Pattern;
 
 public class MobilePlaybackFragment extends MobilePlayerEngine {
+    private static final Pattern BIDI_CONTROLS = Pattern.compile("[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]");
     private String shownVideoId;
     private LinearLayout root, details, chatList;
     private FrameLayout controls;
@@ -154,11 +156,6 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
             return;
         }
         if (getButtonState(id) == BUTTON_DISABLED) return;
-        if (id == R.id.action_info && getVideo() != null)
-            MobileDialogActivity.requestDescription(String.format("%s - %s",
-                    getVideo().getTitleFull(), getVideo().getAuthor()));
-        if (id == R.id.action_share && getVideo() != null && buttons.get(id) != null)
-            MobileDialogActivity.requestPopup(buttons.get(id), getVideo().getTitle());
         if (id == R.id.lb_control_closed_captioning) {
             toggleCaptions();
             return;
@@ -168,7 +165,8 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         // the toggle after the service request completes.
         boolean presenterOwnsToggle = id == R.id.action_thumbs_up
                 || id == R.id.action_thumbs_down
-                || id == R.id.action_subscribe;
+                || id == R.id.action_subscribe
+                || id == R.id.action_chat;
         if (a instanceof MultiAction && !presenterOwnsToggle) {
             ((MultiAction) a).nextIndex();
             setButtonState(id, ((MultiAction) a).getIndex());
@@ -219,36 +217,34 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         return b;
     }
 
-    private void decorate(Button button, String name) {
-        MobilePlayerIcon icon = new MobilePlayerIcon(name);
-        int size = MobileUi.dp(requireContext(), 22);
-        icon.setBounds(0, 0, size, size);
-        button.setCompoundDrawablesRelative(icon, null, null, null);
-        button.setCompoundDrawablePadding(MobileUi.dp(requireContext(), 8));
-        button.setPaddingRelative(MobileUi.dp(requireContext(), 12), MobileUi.dp(requireContext(), 6),
-                MobileUi.dp(requireContext(), 12), MobileUi.dp(requireContext(), 6));
-        button.setBackground(MobileUi.shapeStates(requireContext(), requireContext().getColor(R.color.mobile_surface_raised),
-                requireContext().getColor(R.color.mobile_surface), true, 32));
-    }
-
     private void addCommentsCard() {
         android.content.Context c = requireContext();
         LinearLayout card = MobileUi.column(c);
         MobileUi.browseFeedback(card, false);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setMinimumHeight(MobileUi.dp(c, 48));
+        card.setPaddingRelative(MobileUi.dp(c, 12), MobileUi.dp(c, 10),
+                MobileUi.dp(c, 12), MobileUi.dp(c, 10));
         Button comments = actionButton(card, R.id.action_chat, getString(R.string.mobile_watch_comments));
         comments.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        comments.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         comments.setTypeface(null, android.graphics.Typeface.BOLD);
+        comments.setTextSize(16);
+        comments.setMinHeight(0);
+        comments.setMinimumHeight(0);
+        comments.setStateListAnimator(null);
         comments.setBackgroundColor(Color.TRANSPARENT);
         comments.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
-        comments.setPaddingRelative(MobileUi.dp(c, 12), MobileUi.dp(c, 4), MobileUi.dp(c, 12), MobileUi.dp(c, 4));
-        MobilePlayerIcon arrow = new MobilePlayerIcon("down");
-        arrow.setBounds(0, 0, MobileUi.dp(c, 18), MobileUi.dp(c, 18));
+        comments.setPadding(0, 0, 0, 0);
+        MobilePlayerIcon arrow = new MobilePlayerIcon("expand");
+        arrow.setBounds(0, 0, MobileUi.dp(c, 20), MobileUi.dp(c, 20));
         comments.setCompoundDrawablesRelative(null, null, arrow, null);
         commentContent = new LinearLayout(c);
-        commentContent.setPaddingRelative(MobileUi.dp(c, 12), 0, MobileUi.dp(c, 12), MobileUi.dp(c, 12));
+        commentContent.setPadding(0, MobileUi.dp(c, 6), 0, 0);
+        commentContent.setGravity(Gravity.CENTER_VERTICAL);
         commentAvatar = new ImageView(c);
         commentAvatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        commentContent.addView(commentAvatar, new LinearLayout.LayoutParams(MobileUi.dp(c, 28), MobileUi.dp(c, 28)));
+        commentContent.addView(commentAvatar, new LinearLayout.LayoutParams(MobileUi.dp(c, 24), MobileUi.dp(c, 24)));
         commentText = MobileUi.text(c, "", 14);
         commentText.setMaxLines(2);
         commentText.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -256,9 +252,14 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         commentContent.addView(commentText, new LinearLayout.LayoutParams(0, -2, 1));
         commentContent.setVisibility(View.GONE);
         card.addView(commentContent);
-        card.setOnClickListener(v -> comments.performClick());
-        card.setOnLongClickListener(v -> comments.performLongClick());
+        card.setOnClickListener(v -> action(R.id.action_chat));
+        card.setOnLongClickListener(v -> comments.isEnabled() && comments.performLongClick());
+        // The preview and heading form one accessible target with a single press state.
+        comments.setFocusable(false);
+        comments.setClickable(false);
+        comments.setLongClickable(false);
         comments.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        commentText.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
         layout.setMargins(MobileUi.dp(c, 12), MobileUi.dp(c, 4), MobileUi.dp(c, 12), MobileUi.dp(c, 12));
         details.addView(card, layout);
@@ -279,7 +280,8 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         boolean photo = show && !android.text.TextUtils.isEmpty(item.getAuthorPhoto());
         commentText.setPaddingRelative(photo ? MobileUi.dp(requireContext(), 8) : 0, 0, 0, 0);
         commentAvatar.setVisibility(photo ? View.VISIBLE : View.GONE);
-        if (photo) Glide.with(this).asBitmap().load(item.getAuthorPhoto()).circleCrop().into(commentAvatar);
+        if (photo) Glide.with(this).asBitmap().load(item.getAuthorPhoto()).circleCrop()
+                .placeholder(R.drawable.mobile_account).error(R.drawable.mobile_account).into(commentAvatar);
         else if (isAdded()) Glide.with(this).clear(commentAvatar);
     }
 
@@ -461,13 +463,15 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         meta.setPaddingRelative(MobileUi.dp(requireContext(), 12), MobileUi.dp(requireContext(), 4), 0, 0);
         meta.setMaxLines(2);
         meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        metadata.addView(meta, new LinearLayout.LayoutParams(0, -2, 1));
+        // Shrink only the metadata if the trailing description affordance needs room.
+        metadata.addView(meta, new LinearLayout.LayoutParams(-2, -2, 1));
+        metadata.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         TextView more = MobileUi.text(requireContext(), getString(R.string.mobile_watch_more), 13);
         more.setTypeface(null, android.graphics.Typeface.BOLD);
         more.setPaddingRelative(MobileUi.dp(requireContext(), 6), MobileUi.dp(requireContext(), 4),
                 MobileUi.dp(requireContext(), 12), 0);
         metadata.addView(more);
-        information.addView(metadata);
+        information.addView(metadata, new LinearLayout.LayoutParams(-2, -2));
         details.addView(information, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout channel = new LinearLayout(requireContext());
@@ -480,6 +484,7 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         Button author = actionButton(channel, R.id.action_channel, "");
         MobileUi.pillTouchFeedback(author);
         author.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        author.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         author.setTypeface(null, android.graphics.Typeface.BOLD);
         author.setPaddingRelative(MobileUi.dp(requireContext(), 4), MobileUi.dp(requireContext(), 4),
                 MobileUi.dp(requireContext(), 8), MobileUi.dp(requireContext(), 4));
@@ -494,41 +499,16 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
                 MobileUi.dp(requireContext(), 12), MobileUi.dp(requireContext(), 8));
         channel.setPaddingRelative(MobileUi.dp(requireContext(), 6), 0, MobileUi.dp(requireContext(), 8), 0);
         details.addView(channel, new LinearLayout.LayoutParams(-1, -2));
-        HorizontalScrollView strip = new HorizontalScrollView(requireContext());
-        strip.setHorizontalScrollBarEnabled(false);
-        strip.setClipToPadding(false);
-        strip.setPadding(MobileUi.dp(requireContext(), 8), 0, MobileUi.dp(requireContext(), 8), MobileUi.dp(requireContext(), 4));
-        LinearLayout row = new LinearLayout(requireContext());
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        strip.addView(row);
-        details.addView(strip);
-        LinearLayout reactions = new LinearLayout(requireContext());
-        reactions.setGravity(Gravity.CENTER_VERTICAL);
-        reactions.setBackground(MobileUi.pillSurface(requireContext()));
-        reactions.setClipToOutline(true);
-        LinearLayout.LayoutParams reactionParams = new LinearLayout.LayoutParams(-2, -2);
-        reactionParams.setMargins(MobileUi.dp(requireContext(), 4), 0, MobileUi.dp(requireContext(), 4), 0);
-        row.addView(reactions, reactionParams);
-        Button like = actionButton(reactions, R.id.action_thumbs_up, getString(R.string.action_like));
-        decorate(like, "like");
-        MobileUi.pillTouchFeedback(like);
-        like.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-        View divider = new View(requireContext());
-        divider.setBackgroundColor(requireContext().getColor(R.color.mobile_divider));
-        reactions.addView(divider, new LinearLayout.LayoutParams(MobileUi.dp(requireContext(), 1), MobileUi.dp(requireContext(), 24)));
-        Button dislike = actionButton(reactions, R.id.action_thumbs_down, "");
-        dislike.setContentDescription(getString(R.string.mobile_watch_dislike));
-        MobileUi.pillTouchFeedback(dislike);
-        dislike.setLayoutParams(new LinearLayout.LayoutParams(target, target));
-        setIcon(dislike, "dislike", 22);
-        decorate(actionButton(row, R.id.action_share, getString(R.string.mobile_watch_share)), "share");
-        decorate(actionButton(row, R.id.action_playlist_add, getString(R.string.mobile_watch_save)), "save");
-        Button download = MobileUi.button(requireContext(), getString(R.string.mobile_download),
+        LinearLayout actionBar = new LinearLayout(requireContext());
+        actionBar.setGravity(Gravity.CENTER_VERTICAL);
+        actionBar.setBaselineAligned(false);
+        MobileWatchActionStrip strip = new MobileWatchActionStrip(requireContext(), this::actionButton,
                 () -> MobileDownload.open(requireContext(), getVideo() == null ? null : getVideo().videoId));
-        decorate(download, "download");
-        MobileUi.addButton(row, download);
+        actionBar.addView(strip, new LinearLayout.LayoutParams(0, -2, 1));
+        details.addView(actionBar);
         Button extra = iconButton("more", getString(R.string.mobile_more), this::playbackOptions);
-        row.addView(extra);
+        extra.setId(R.id.mobile_watch_more);
+        actionBar.addView(extra);
         addCommentsCard();
         chapters = MobileUi.column(requireContext());
         chapters.setBackgroundColor(Color.TRANSPARENT);
@@ -745,8 +725,9 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
 
     private void settings() {
         AppDialogPresenter dialog = AppDialogPresenter.instance(requireContext());
+        dialog.setId(R.id.mobile_playback_actions);
         dialog.appendRadioCategory(
-                getString(R.string.title_video_formats),
+                null,
                 UiOptionItem.from(
                         getVideoFormats(),
                         option -> {
@@ -759,47 +740,84 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
                             }
                         },
                         getString(R.string.option_disabled)));
-        dialog.showDialog(getString(R.string.title_video_formats));
+        dialog.showDialog(getString(R.string.action_high_quality));
     }
 
     private void playbackOptions() {
         AppDialogPresenter dialog = AppDialogPresenter.instance(requireContext());
-        dialog.appendSingleButton(UiOptionItem.from(getString(R.string.action_search), item -> {
-            dialog.closeDialog();
-            action(R.id.action_search);
-        }));
+        List<OptionItem> main = new ArrayList<>(), video = new ArrayList<>(), playback = new ArrayList<>();
+        // Keep the common controls on the first screen. Preserve both the short
+        // and long press actions of the underlying playback controls.
+        List<FormatItem> formats = getVideoFormats();
+        if (formats != null && !formats.isEmpty()) {
+            main.add(UiOptionItem.from(getString(R.string.action_high_quality), item -> settings()));
+        }
+        for (int id : new int[]{R.id.action_video_speed, R.id.lb_control_closed_captioning,
+                R.id.action_pip, R.id.action_playback_queue, R.id.action_share, R.id.action_info}) {
+            Action a = actions.get(id);
+            if (a == null || getButtonState(id) == BUTTON_DISABLED) continue;
+            CharSequence label = id == R.id.action_pip ? getString(R.string.option_background_playback_pip)
+                    : id == R.id.action_share ? getString(R.string.mobile_watch_share)
+                    : id == R.id.action_info ? getString(R.string.mobile_description_title)
+                    : id == R.id.action_video_speed ? getString(R.string.mobile_playback_speed)
+                    : id == R.id.lb_control_closed_captioning ? getString(R.string.action_subtitles)
+                    : a.getLabel1();
+            main.add(UiOptionItem.from(label, item -> {
+                if (id == R.id.action_video_speed || id == R.id.lb_control_closed_captioning) {
+                    mPlaybackPresenter.onButtonLongClicked(id, getButtonState(id));
+                } else {
+                    if (id == R.id.action_pip) dialog.closeDialog();
+                    action(id);
+                }
+            }, false, a));
+        }
         for (Action a : actions.values()) {
             int id = (int) a.getId();
-            if (id == R.id.action_search) continue;
-            dialog.appendSingleButton(
-                    UiOptionItem.from(
-                            a.getLabel1() == null ? "Playback" : a.getLabel1(),
-                            item -> {
-                                if (id == R.id.action_pip) dialog.closeDialog();
-                                action(id);
-                            }));
+            if (getButtonState(id) == BUTTON_DISABLED || id == R.id.action_pip
+                    || id == R.id.action_playback_queue || id == R.id.action_share || id == R.id.action_info) continue;
+            boolean videoAction = id == R.id.action_thumbs_up || id == R.id.action_thumbs_down
+                    || id == R.id.action_subscribe || id == R.id.action_channel
+                    || id == R.id.action_playlist_add || id == R.id.action_chat
+                    || id == R.id.action_search;
+            CharSequence label = id == R.id.action_chat
+                    ? getString(liveChat ? R.string.mobile_live_chat : R.string.mobile_watch_comments)
+                    : a.getLabel1();
+            if (id == R.id.action_subscribe)
+                label = getString(getButtonState(id) == BUTTON_ON ? R.string.unsubscribe_from_channel : R.string.action_subscribe);
+            if (label == null) label = getString(R.string.mobile_playback_actions);
+            (videoAction ? video : playback).add(UiOptionItem.from(label, item -> {
+                if (id == R.id.action_search || id == R.id.action_thumbs_up || id == R.id.action_thumbs_down
+                        || id == R.id.action_channel || id == R.id.action_subscribe) dialog.closeDialog();
+                action(id);
+            }, false, a));
         }
-        int[] advanced = {
-            R.id.action_repeat,
-            R.id.action_video_speed,
-            R.id.action_content_block,
-            R.id.action_screen_dimming,
-            R.id.action_subscribe,
-            R.id.action_sound_off,
-            R.id.action_afr,
-            R.id.lb_control_closed_captioning,
-            R.id.action_chat
-        };
-        for (int id : advanced) {
-            Action action = actions.get(id);
-            dialog.appendSingleButton(
-                    UiOptionItem.from(
-                            action.getLabel1() + " \u2022 " + getString(R.string.mobile_more),
-                            item ->
-                                    mPlaybackPresenter.onButtonLongClicked(
-                                            id, getButtonState(id))));
+        List<OptionItem> advanced = new ArrayList<>();
+        for (int id : new int[]{R.id.action_repeat, R.id.action_content_block, R.id.action_screen_dimming,
+                R.id.action_subscribe, R.id.action_sound_off, R.id.action_afr, R.id.action_chat}) {
+            Action a = actions.get(id);
+            if (a == null || getButtonState(id) == BUTTON_DISABLED) continue;
+            CharSequence label = id == R.id.action_repeat ? getString(R.string.action_repeat_mode)
+                    : id == R.id.action_sound_off ? getString(R.string.player_volume)
+                    : id == R.id.action_subscribe ? getString(R.string.header_notifications)
+                    : id == R.id.action_chat ? getString(R.string.open_chat) : a.getLabel1();
+            advanced.add(UiOptionItem.from(label,
+                    item -> mPlaybackPresenter.onButtonLongClicked(id, getButtonState(id)), false, a));
         }
-        dialog.showDialog(getString(R.string.playback_settings));
+        if (!video.isEmpty()) main.add(UiOptionItem.from(getString(R.string.mobile_video_actions), item -> {
+            dialog.setId(R.id.mobile_playback_actions);
+            dialog.appendStringsCategory(null, video);
+            dialog.showDialog(getString(R.string.mobile_video_actions));
+        }));
+        if (!playback.isEmpty() || !advanced.isEmpty()) main.add(UiOptionItem.from(
+                getString(R.string.mobile_advanced_actions), item -> {
+                    dialog.setId(R.id.mobile_playback_actions);
+                    if (!playback.isEmpty()) dialog.appendStringsCategory(null, playback);
+                    if (!advanced.isEmpty()) dialog.appendStringsCategory(getString(R.string.mobile_watch_options), advanced);
+                    dialog.showDialog(getString(R.string.mobile_advanced_actions));
+                }));
+        dialog.setId(R.id.mobile_playback_actions);
+        dialog.appendStringsCategory(null, main);
+        dialog.showDialog(getString(R.string.mobile_more));
     }
 
     private void updateControlInsets(WindowInsets insets) {
@@ -914,16 +932,21 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
                 : like + ", " + button.getContext().getString(R.string.mobile_video_like_count, videoLikeCount));
     }
 
-    private static String videoMetadata(Video video) {
+    static String videoMetadata(Video video) {
         CharSequence subtitle = video.getSecondTitleFull();
         if (subtitle == null) return "";
-        String author = video.getAuthor();
+        String author = plainName(video.getAuthor());
         List<String> parts = new ArrayList<>();
         for (String part : subtitle.toString().split("[•·]")) {
             String text = part.trim();
-            if (!text.isEmpty() && (author == null || !text.equals(author.trim()))) parts.add(text);
+            // The service may wrap a Latin creator name in bidi controls for RTL.
+            if (!text.isEmpty() && !plainName(text).equals(author)) parts.add(text);
         }
         return android.text.TextUtils.join(" · ", parts);
+    }
+
+    private static String plainName(String value) {
+        return value == null ? "" : BIDI_CONTROLS.matcher(value).replaceAll("").trim();
     }
 
     @Override
@@ -1206,12 +1229,16 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
                 updateLikeButton();
             } else if (id == R.id.action_chat) {
                 b.setText(getString(liveChat ? R.string.mobile_live_chat : R.string.mobile_watch_comments));
+                ((View) b.getParent()).setEnabled(state != BUTTON_DISABLED);
             } else if (id == R.id.action_subscribe) {
                 b.setText(getString(state == BUTTON_ON ? R.string.subscribed_to_channel : R.string.action_subscribe));
-            } else if (a != null && a.getLabel1() != null && id != R.id.action_channel)
-                b.setText(a.getLabel1());
-            b.setSelected(state == BUTTON_ON);
-            int color = state == BUTTON_ON && id != R.id.action_subscribe ? MobileUi.accent(requireContext()) : Color.WHITE;
+            } else if (id == R.id.action_playlist_add) {
+                // Keep the short label in the scrolling row when playlist state arrives.
+                b.setContentDescription(a == null ? getString(R.string.mobile_save_playlist_action) : a.getLabel1());
+            }
+            boolean selected = state == BUTTON_ON && (id != R.id.action_chat || liveChat);
+            b.setSelected(selected);
+            int color = selected && id != R.id.action_subscribe ? MobileUi.accent(requireContext()) : Color.WHITE;
             boolean reaction = id == R.id.action_thumbs_up || id == R.id.action_thumbs_down;
             int iconColor = reaction
                     ? state == BUTTON_ON ? Color.WHITE : requireContext().getColor(R.color.mobile_text_secondary)

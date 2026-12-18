@@ -255,6 +255,7 @@ public final class MobileFeedAdapter extends RecyclerView.Adapter<RecyclerView.V
         c.itemView.setOnClickListener(view -> click.accept(v));
         c.itemView.setOnLongClickListener(
                 view -> {
+                    MobileDialogActivity.requestPopup(view, v.getTitle());
                     menu.accept(v);
                     return true;
                 });

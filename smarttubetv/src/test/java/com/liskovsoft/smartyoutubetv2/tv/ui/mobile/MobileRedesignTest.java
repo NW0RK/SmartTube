@@ -66,7 +66,7 @@ public class MobileRedesignTest {
         c = c.createConfigurationContext(config);
         LinearLayout content = MobileUi.column(c), tabs = new LinearLayout(c);
         int[] clicks = {0};
-        for (String label : new String[]{"Home", "Subscriptions", "You"})
+        for (String label : new String[]{"Home", "Music", "You"})
             MobileUi.addNavigation(tabs, MobileUi.browseNavigation(c, R.drawable.icon_home, label, () -> clicks[0]++));
         MobileNavigationShell shell = new MobileNavigationShell(c, content, tabs);
         layout(shell);
@@ -74,7 +74,8 @@ public class MobileRedesignTest {
             Button tab = (Button) tabs.getChildAt(i);
             assertTrue(tab.getWidth() >= 48);
             assertTrue(tab.getHeight() >= 48);
-            assertFalse(tab.getText().toString().isEmpty());
+            assertTrue(tab.getText().toString().isEmpty());
+            assertNotNull(tab.getForeground());
             assertNotNull(tab.getContentDescription());
             tab.performClick();
         }

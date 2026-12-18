@@ -34,7 +34,9 @@
     <string name="mobile_home_empty">No recommendations yet. Search for a video to start watching.</string>
     <integer name="mobile_motion_navigation">220</integer>
     <item name="mobile_navigation_shell" type="id" />
-    <dimen name="mobile_nav_label_size">11sp</dimen>
+    <item name="mobile_nav_home" type="id" />
+    <item name="mobile_nav_music" type="id" />
+    <item name="mobile_nav_you" type="id" />
     <dimen name="mobile_nav_min_height">56dp</dimen>
     <dimen name="mobile_mini_min_width">160dp</dimen>
     <dimen name="mobile_mini_max_width">540dp</dimen>

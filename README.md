@@ -18,7 +18,7 @@ Existing beta users install this stable package separately. Older stable install
 
 ## Features
 
-- Touch-friendly Home, History, and You navigation, with search, channels, and account switching.
+- Home, Music, and You icons hide as you scroll down. Find Subscriptions and History under You.
 - Portrait watch pages, fullscreen landscape playback, comments, replies, and recommendations.
 - Timeline seeking with thumbnail previews, double-tap seeking, captions, quality selection, and playback speed controls.
 - SponsorBlock integration, picture-in-picture, and service-owned background audio while browsing or leaving the app.

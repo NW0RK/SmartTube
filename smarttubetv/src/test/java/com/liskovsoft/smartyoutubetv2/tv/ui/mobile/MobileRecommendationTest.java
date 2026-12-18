@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import android.app.Activity;
 import android.app.Application;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -152,7 +153,7 @@ public class MobileRecommendationTest {
         host.destroy();
     }
 
-    @Test public void overflowPopupPreservesActionsAndDismissesOutsideWithoutReplacingWatchLayout() {
+    @Test public void overflowSheetPreservesActionsAndDismissesOutsideWithoutReplacingWatchLayout() {
         org.robolectric.android.controller.ActivityController<Activity> host = Robolectric.buildActivity(Activity.class).setup();
         Activity activity = host.get();
         FrameLayout parent = new FrameLayout(activity);
@@ -172,13 +173,17 @@ public class MobileRecommendationTest {
                 Collections.singletonList(UiOptionItem.from("Save", option -> clicks[0]++)));
         popup.show(Collections.singletonList(actions), "Video", false, false, false, 1);
         WindowManager.LayoutParams window = popup.getWindow().getAttributes();
-        assertTrue(window.width > 0 && window.width < 360);
+        assertEquals(360, window.width);
+        assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, window.gravity);
+        assertTrue((window.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0);
         assertTrue(window.height > 0 && window.height < 800);
         assertTrue(popup.isOverlay());
         assertTrue(popup.isTransparent());
         assertTrue((window.flags & WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH) != 0);
         Button save = findButton(popup.getWindow().getDecorView(), "Save");
         assertNotNull(save);
+        assertNotNull(save.getCompoundDrawablesRelative()[0]);
+        assertTrue(save.getMinHeight() >= 48);
         save.performClick();
         assertEquals(1, clicks[0]);
         android.view.MotionEvent outside = android.view.MotionEvent.obtain(0, 0,

@@ -21,10 +21,9 @@ import java.util.*;
 import io.reactivex.disposables.CompositeDisposable;
 
 public class MobileBrowseActivity extends MobileActivity implements BrowseView {
-    private static final int[] TOPICS = {MediaGroup.TYPE_HOME, MediaGroup.TYPE_MUSIC, MediaGroup.TYPE_LIVE,
+    private static final int[] TOPICS = {MediaGroup.TYPE_HOME, MediaGroup.TYPE_LIVE,
             MediaGroup.TYPE_GAMING, MediaGroup.TYPE_NEWS, MediaGroup.TYPE_SPORTS, MediaGroup.TYPE_TRENDING};
     private final List<BrowseSection> sections = new ArrayList<>();
-    private final Map<Integer, Button> tabs = new HashMap<>();
     private final Map<Integer, MobileFeedAdapter.Content> cache = new LinkedHashMap<>();
     private final CompositeDisposable previews = new CompositeDisposable();
     private final Runnable rebuildLibrary = this::refreshYou;
@@ -37,7 +36,8 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView {
     private MobileShelf channels;
     private int selected = -1, requestedDestination = -1, parent = MediaGroup.TYPE_HOME;
     private boolean you, initializing, paused;
-    private Button youTab;
+    private MobileNavigationShell shell;
+    private Button homeTab, musicTab, youTab;
     private ScrollView youScroller;
     private MobileYouView library;
 
@@ -54,16 +54,16 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView {
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         feed = new MobileFeedView(this, this::open, presenter::onVideoItemLongClicked, presenter::onScrollEnd);
         feed.setRetry(presenter::refresh);
-        LinearLayout bar = new LinearLayout(this);
-        bar.setId(R.id.mobile_tab_bar);
-        tab(bar, R.string.header_home, MediaGroup.TYPE_HOME, R.drawable.mobile_home);
-        tab(bar, R.string.header_subscriptions, MediaGroup.TYPE_SUBSCRIPTIONS, R.drawable.mobile_subscriptions);
-        youTab = MobileUi.browseNavigation(this, R.drawable.mobile_account, getString(R.string.mobile_you), () -> {
-            if (you && youScroller != null) youScroller.smoothScrollTo(0, 0);
+        LinearLayout bar = MobileNavigationShell.destinations(this, id -> {
+            if (id != MobileNavigationShell.YOU) navigate(id, MediaGroup.TYPE_HOME);
+            else if (you && youScroller != null) youScroller.smoothScrollTo(0, 0);
             else showYou();
         });
-        MobileUi.addNavigation(bar, youTab);
-        setContentView(new MobileNavigationShell(this, root, bar));
+        homeTab = bar.findViewById(R.id.mobile_nav_home);
+        musicTab = bar.findViewById(R.id.mobile_nav_music);
+        youTab = bar.findViewById(R.id.mobile_nav_you);
+        shell = new MobileNavigationShell(this, root, bar);
+        setContentView(shell);
         requestedDestination = MobileNavigationShell.requestedDestination(state, getIntent());
         if (state != null) {
             requestedDestination = state.getInt("section", -1);
@@ -112,6 +112,14 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView {
         return false;
     }
 
+    private static boolean isMainFeed(int id) {
+        return isTopic(id) || id == MediaGroup.TYPE_MUSIC;
+    }
+
+    private static boolean isCachedFeed(int id) {
+        return isMainFeed(id) || id == MediaGroup.TYPE_SUBSCRIPTIONS;
+    }
+
     private void navigate(int id, int from) {
         if (section(id) == null) return;
         if (!you && selected == id) {
@@ -123,38 +131,37 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView {
         presenter.selectSection(id);
     }
 
-    private void tab(LinearLayout row, int title, int id, int icon) {
-        Button button = MobileUi.browseNavigation(this, icon, getString(title), () -> navigate(id, MediaGroup.TYPE_HOME));
-        tabs.put(id, button);
-        MobileUi.addNavigation(row, button);
+    private void updateTab(Button button, int destination, int current) {
+        boolean enabled = section(destination) != null;
+        button.setEnabled(enabled);
+        button.setAlpha(enabled ? 1f : .4f);
+        MobileUi.navigationState(button, enabled && !you && destination == current);
     }
 
     private void updateNavigation() {
         if (youTab == null) return;
-        boolean nested = !isTopic(selected) && selected != MediaGroup.TYPE_SUBSCRIPTIONS;
-        MobileUi.navigationState(youTab, you || nested && parent == MobileNavigationShell.YOU);
-        for (Map.Entry<Integer, Button> tab : tabs.entrySet()) {
-            boolean enabled = section(tab.getKey()) != null;
-            tab.getValue().setEnabled(enabled);
-            tab.getValue().setAlpha(enabled ? 1f : .4f);
-            boolean active = nested ? tab.getKey() == parent :
-                    isTopic(selected) ? tab.getKey() == MediaGroup.TYPE_HOME : tab.getKey() == selected;
-            MobileUi.navigationState(tab.getValue(), enabled && !you && active);
-        }
+        int current = isCachedFeed(selected) ? selected : parent;
+        if (isTopic(current)) current = MediaGroup.TYPE_HOME;
+        MobileUi.navigationState(youTab, you || current == MobileNavigationShell.YOU
+                || current == MediaGroup.TYPE_SUBSCRIPTIONS);
+        updateTab(homeTab, MediaGroup.TYPE_HOME, current);
+        updateTab(musicTab, MediaGroup.TYPE_MUSIC, current);
     }
 
     private void showToolbar() {
         toolbar.removeAllViews();
-        boolean main = you || isTopic(selected) || selected == MediaGroup.TYPE_SUBSCRIPTIONS;
+        boolean main = you || isMainFeed(selected);
         boolean brand = main && !you;
         BrowseSection current = section(selected);
-        CharSequence title = brand ? getString(R.string.mobile_brand_name) :
+        CharSequence title = brand ? getString(selected == MediaGroup.TYPE_MUSIC
+                ? R.string.header_music : R.string.mobile_brand_name) :
                 you || current == null ? "" : current.getTitle();
         LinearLayout bar = MobileUi.toolbar(this, title, main ? null : this::onBackPressed);
         bar.setPaddingRelative(MobileUi.dp(this, 8), 0, MobileUi.dp(this, 4), 0);
         TextView name = bar.findViewById(R.id.mobile_toolbar_title);
         name.setPaddingRelative(MobileUi.dp(this, brand ? 1 : 8), 0, 0, 0);
         if (brand) {
+            name.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
             name.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
             name.setTextSize(19);
             name.setLetterSpacing(-.04f);
@@ -217,6 +224,7 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView {
     }
 
     private void showYou() {
+        if (!you) shell.showNavigation();
         rememberScroll();
         previews.clear();
         you = true;
@@ -224,6 +232,7 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView {
         showToolbar();
         content.removeAllViews();
         youScroller = new ScrollView(this);
+        youScroller.setNestedScrollingEnabled(true);
         youScroller.setFillViewport(true);
         library = new MobileYouView(this, account(), sections, () -> AccountSelectionPresenter.instance(this).show(true),
                 section -> navigate(section.getId(), MobileNavigationShell.YOU));
@@ -318,7 +327,7 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView {
     }
 
     private void cacheCurrent() {
-        if ((!isTopic(selected) && selected != MediaGroup.TYPE_SUBSCRIPTIONS) || feed.adapter.isEmpty()) return;
+        if (!isCachedFeed(selected) || feed.adapter.isEmpty()) return;
         cache.put(selected, new MobileFeedAdapter.Content(feed.adapter));
         if (cache.size() > 5) cache.remove(cache.keySet().iterator().next());
     }
@@ -337,6 +346,7 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView {
         rememberScroll();
         boolean changed = selected != next.getId();
         boolean returning = you || changed;
+        if (returning) shell.showNavigation();
         if (changed) cacheCurrent();
         previews.clear();
         selected = next.getId();
@@ -345,12 +355,11 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView {
         youScroller = null;
         MobileFeedAdapter.Content saved = cache.remove(selected);
         boolean restore = returning && focus && saved != null && !saved.expired();
-        boolean kept = returning && !changed && !feed.adapter.isEmpty()
-                && (isTopic(selected) || selected == MediaGroup.TYPE_SUBSCRIPTIONS);
+        boolean kept = returning && !changed && !feed.adapter.isEmpty() && isCachedFeed(selected);
         content.removeAllViews();
         content.addView(feed, new LinearLayout.LayoutParams(-1, 0, 1));
         if (!kept) feed.idle();
-        feed.setPaginationIndicatorVisible(!isTopic(selected));
+        feed.setPaginationIndicatorVisible(!isMainFeed(selected));
         feed.setEmptyText(getString(selected == MediaGroup.TYPE_SUBSCRIPTIONS
                 ? R.string.mobile_subscriptions_empty : isTopic(selected)
                 ? R.string.mobile_home_empty : R.string.mobile_empty));
@@ -379,6 +388,7 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView {
         if (g == null || you) return;
         content.removeAllViews();
         ScrollView view = new ScrollView(this);
+        view.setNestedScrollingEnabled(true);
         LinearLayout settings = MobileUi.column(this);
         settings.setPadding(0, MobileUi.dp(this, 8), 0, MobileUi.dp(this, 24));
         view.addView(settings);
@@ -417,10 +427,10 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView {
     @Override public void updateBadge() {}
 
     @Override public void onBackPressed() {
-        if (!you && !isTopic(selected) && selected != MediaGroup.TYPE_SUBSCRIPTIONS
-                && parent == MobileNavigationShell.YOU) showYou();
-        else if (!you && !isTopic(selected) && selected != MediaGroup.TYPE_SUBSCRIPTIONS
-                && section(parent) != null && selected != parent) navigate(parent, MediaGroup.TYPE_HOME);
+        if (!you && !isMainFeed(selected)
+                && (parent == MobileNavigationShell.YOU || selected == MediaGroup.TYPE_SUBSCRIPTIONS)) showYou();
+        else if (!you && !isMainFeed(selected) && section(parent) != null && selected != parent)
+            navigate(parent, parent == MediaGroup.TYPE_SUBSCRIPTIONS ? MobileNavigationShell.YOU : MediaGroup.TYPE_HOME);
         else if ((you || selected != MediaGroup.TYPE_HOME) && section(MediaGroup.TYPE_HOME) != null)
             navigate(MediaGroup.TYPE_HOME, MediaGroup.TYPE_HOME);
         else super.onBackPressed();

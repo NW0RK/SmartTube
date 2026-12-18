@@ -49,6 +49,7 @@ public class MobileSearchActivity extends MobileActivity implements SearchView {
         clear.setVisibility(View.GONE);
         root.addView(MobileUi.searchToolbar(this, query, clear, this::onBackPressed, this::startVoiceRecognition));
         suggestions = new ScrollView(this);
+        suggestions.setNestedScrollingEnabled(true);
         tags = MobileUi.column(this);
         tags.setId(R.id.mobile_search_tags);
         suggestions.addView(tags);

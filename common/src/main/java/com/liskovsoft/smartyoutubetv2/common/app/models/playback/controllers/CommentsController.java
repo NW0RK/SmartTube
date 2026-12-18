@@ -65,7 +65,8 @@ public class CommentsController extends BasePlayerController {
             if (!key.equals(mCommentsKey) || getPlayer() != view || group.getComments() == null) return;
             mFirstPage = group;
             for (CommentItem comment : group.getComments()) {
-                if (comment != null && !comment.isEmpty() && comment.getMessage() != null) {
+                // isEmpty() describes the replies endpoint. A comment can stand on its own.
+                if (comment != null && !android.text.TextUtils.isEmpty(comment.getMessage())) {
                     view.setCommentPreview(comment, false);
                     break;
                 }
@@ -160,7 +161,7 @@ public class CommentsController extends BasePlayerController {
             public void onFinish(Backup backup) {
                 super.onFinish(backup);
                 if (Helpers.equals(backupKey, mCommentsKey)) {
-                    mBackup = new Pair<>(mCommentsKey, backup);
+                    mBackup = backup == null ? null : new Pair<>(mCommentsKey, backup);
                 }
             }
         };

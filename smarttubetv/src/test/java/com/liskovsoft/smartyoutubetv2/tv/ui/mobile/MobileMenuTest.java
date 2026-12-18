@@ -56,9 +56,10 @@ public class MobileMenuTest {
         int[] accountClicks = {0};
         MobileYouView view = new MobileYouView(context(), null, sections, () -> accountClicks[0]++,
                 s -> clicked.add(s.getId()));
-        for (String hidden : new String[]{"Home", "Subscriptions", "Shorts", "Disabled"}) assertNull(text(view, hidden));
-        for (String label : new String[]{"History", "Playlists", "Settings"}) text(view, label).performClick();
-        assertEquals(Arrays.asList(MediaGroup.TYPE_HISTORY, MediaGroup.TYPE_USER_PLAYLISTS, MediaGroup.TYPE_SETTINGS), clicked);
+        for (String hidden : new String[]{"Home", "Music", "Shorts", "Disabled"}) assertNull(text(view, hidden));
+        for (String label : new String[]{"History", "Playlists", "Subscriptions", "Settings"}) text(view, label).performClick();
+        assertEquals(Arrays.asList(MediaGroup.TYPE_HISTORY, MediaGroup.TYPE_USER_PLAYLISTS,
+                MediaGroup.TYPE_SUBSCRIPTIONS, MediaGroup.TYPE_SETTINGS), clicked);
         text(view, context().getString(R.string.mobile_sign_in)).performClick();
         assertEquals(1, accountClicks[0]);
         LinearLayout shortcuts = (LinearLayout) view.getChildAt(1);
@@ -201,9 +202,9 @@ public class MobileMenuTest {
         assertNotNull(text(content, "Playlists"));
         assertNull(text(content, "History"));
         assertNull(text(root, "History"));
-        assertNotNull(text(root, "Home"));
-        assertNotNull(text(root, "Subscriptions"));
-        assertFalse(text(root, "Subscriptions").isEnabled());
+        assertFalse(root.findViewById(R.id.mobile_nav_home).isEnabled());
+        assertFalse(root.findViewById(R.id.mobile_nav_music).isEnabled());
+        assertTrue(root.findViewById(R.id.mobile_nav_you).isSelected());
         assertTrue(org.robolectric.util.ReflectionHelpers.<Boolean>getField(activity, "you"));
         controller.destroy();
     }
@@ -223,7 +224,9 @@ public class MobileMenuTest {
         for (BrowseSection s : sections) activity.addSection(-1, s);
         org.robolectric.util.ReflectionHelpers.callInstanceMethod(activity, "showYou");
         View root = activity.getWindow().getDecorView();
-        for (String label : new String[]{"Kids", "Sports", "LIVE", "Gaming", "News", "Channels", "Music", "Subscriptions", "Playlists"})
+        assertNull(text(root, "Music"));
+        assertTrue(root.findViewById(R.id.mobile_nav_music).isEnabled());
+        for (String label : new String[]{"Kids", "Sports", "LIVE", "Gaming", "News", "Channels", "Subscriptions", "Playlists"})
             assertNotNull(text(root, label));
         controller.destroy();
     }

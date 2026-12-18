@@ -81,8 +81,14 @@ final class MobileYouView extends LinearLayout {
         if (collections.getChildCount() > 0) addView(collections);
         MobileUi.menuDivider(this);
         for (BrowseSection s : sections) {
+            if (s.getId() == MediaGroup.TYPE_SUBSCRIPTIONS && s.isEnabled()) {
+                addView(MobileUi.menuRow(context, s.getTitle(), R.drawable.mobile_subscriptions, () -> select.accept(s)));
+                break;
+            }
+        }
+        for (BrowseSection s : sections) {
             int id = s.getId();
-            if (!s.isEnabled() || id == MediaGroup.TYPE_HOME || id == MediaGroup.TYPE_SUBSCRIPTIONS
+            if (!s.isEnabled() || id == MediaGroup.TYPE_HOME || id == MediaGroup.TYPE_MUSIC || id == MediaGroup.TYPE_SUBSCRIPTIONS
                     || id == MediaGroup.TYPE_SHORTS || id == MediaGroup.TYPE_HISTORY
                     || id == MediaGroup.TYPE_USER_PLAYLISTS || id == MediaGroup.TYPE_NOTIFICATIONS) continue;
             if (id == MediaGroup.TYPE_SETTINGS) MobileUi.menuDivider(this);

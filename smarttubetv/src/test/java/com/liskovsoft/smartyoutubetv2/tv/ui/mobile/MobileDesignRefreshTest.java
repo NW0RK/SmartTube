@@ -74,7 +74,7 @@ public class MobileDesignRefreshTest {
         assertEquals(View.GONE, status.getChildAt(3).getVisibility());
         assertEquals(1, feed.adapter.getItemCount());
     }
-    @Test public void scrollingKeepsNavigationVisibleAndImeRestoresSpaceWithoutPaddingDrift() {
+    @Test public void programmaticScrollKeepsNavigationVisibleAndImeRestoresSpaceWithoutPaddingDrift() {
         Context c=context(); LinearLayout content=MobileUi.column(c), tabs=new LinearLayout(c);
         ScrollView scroll=new ScrollView(c); TextView items=new TextView(c); items.setMinHeight(2000);
         scroll.addView(items); scroll.setPadding(0,0,0,7); content.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
@@ -126,10 +126,11 @@ public class MobileDesignRefreshTest {
         button.setSelected(true);
         assertEquals(c.getColor(R.color.mobile_text_primary),button.getCurrentTextColor());
     }
-    @Test public void navigationKeepsLabelAndActionAcrossSelection() {
+    @Test public void navigationKeepsAccessibleNameAndActionAcrossSelection() {
         int[] clicks={0}; Button button=MobileUi.browseNavigation(context(),R.drawable.icon_home,"Home",()->clicks[0]++);
         for(boolean selected:new boolean[]{true,false,true}) { MobileUi.navigationState(button,selected); button.performClick(); }
-        assertEquals(3,clicks[0]); assertEquals("Home",button.getText().toString());
-        assertNotNull(button.getCompoundDrawables()[1]);
+        assertEquals(3,clicks[0]); assertEquals("",button.getText().toString());
+        assertEquals("Home",button.getContentDescription());
+        assertNotNull(button.getForeground());
     }
 }

@@ -3,16 +3,18 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.mobile;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.content.res.Configuration;
+import android.text.TextUtils;
 import android.text.method.LinkMovementMethod;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
-import com.bumptech.glide.Glide;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.tv.R;
-import com.liskovsoft.smartyoutubetv2.tv.ui.mod.clickable.LinkifyCompat;
 import android.widget.*;
+import androidx.core.view.OneShotPreDrawListener;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
-import com.liskovsoft.mediaserviceinterfaces.data.*;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.*;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.AppDialogView;
@@ -24,16 +26,11 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
     private AppDialogPresenter presenter;
     private LinearLayout root, body;
     private ScrollView scroller;
-    private LinearLayout commentPanel;
-    private View commentHandle;
+    private MobileSheetHeader sheetHeader;
     private static PopupRequest pendingPopup;
-    private static String pendingDescriptionTitle;
-    private boolean restoreDescription;
-
-    static void requestDescription(String title) {
-        pendingDescriptionTitle = title;
-    }
-    private android.graphics.Rect popupAnchor;
+    private boolean restoreMenu, restoreTime;
+    private int restoreOffset, barInset;
+    private MobileCommentList.Parent pendingParent;
 
     private static final class PopupRequest {
         final java.lang.ref.WeakReference<View> anchor;
@@ -51,41 +48,39 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
     private final Deque<Page> backstack = new ArrayDeque<>();
     private Page page;
     private boolean paused, closing;
-    private CommentsReceiver comments;
+    private MobileCommentList comments;
     private ChatReceiver chat;
-    private final List<CommentItem> messages = new ArrayList<>();
-    private CommentGroup currentGroup;
     private final Map<OptionCategory, OptionItem> selectedRadios = new IdentityHashMap<>();
     private final Map<OptionItem, CompoundButton> optionButtons = new IdentityHashMap<>();
-    private final Map<String, TextView> commentViews = new HashMap<>();
-    private final Map<String, Button> commentLikes = new HashMap<>();
-    private final Map<String, CommentItem> commentItems = new HashMap<>();
-
     private static final class Page {
         final List<OptionCategory> categories;
         final CharSequence title;
-        final boolean transparent, overlay, description;
+        final boolean transparent, overlay, menu, share, comments, playbackMenu;
+        final Video description;
+        final MobileCommentList.Parent parent;
         final int id;
+        int offset;
+        boolean startAt;
 
-        Page(List<OptionCategory> c, CharSequence t, boolean transparent, boolean overlay, int id, boolean description) {
-            categories = c;
-            title = t;
+        Page(List<OptionCategory> items, CharSequence title, boolean transparent, boolean overlay,
+                int id, boolean menu, MobileCommentList.Parent parent, Page previous) {
+            categories = items == null ? Collections.emptyList() : new ArrayList<>(items);
             this.transparent = transparent;
             this.overlay = overlay;
             this.id = id;
-            this.description = description;
-        }
-    }
-
-    private static final class Backup implements CommentsReceiver.Backup {
-        final List<CommentItem> items;
-        final CommentGroup group;
-        final int scrollY;
-
-        Backup(List<CommentItem> items, CommentGroup group, int scrollY) {
-            this.items = new ArrayList<>(items);
-            this.group = group;
-            this.scrollY = scrollY;
+            comments = categories.stream().anyMatch(category -> category.type == OptionCategory.TYPE_COMMENTS);
+            this.parent = comments ? parent : null;
+            OptionCategory first = categories.isEmpty() ? null : categories.get(0);
+            Object data = first == null || first.options == null || first.options.isEmpty()
+                    ? null : first.options.get(0).getData();
+            description = data instanceof Video && first.type == OptionCategory.TYPE_LONG_TEXT ? (Video) data : null;
+            share = data instanceof VideoShare;
+            boolean options = !comments && categories.stream().noneMatch(category ->
+                    category.type == OptionCategory.TYPE_CHAT || category.type == OptionCategory.TYPE_LONG_TEXT);
+            playbackMenu = options && !share && (id == R.id.mobile_playback_actions
+                    || previous != null && previous.playbackMenu);
+            this.menu = options && (menu || playbackMenu || share);
+            this.title = this.menu && TextUtils.isEmpty(title) && categories.size() == 1 ? first.title : title;
         }
     }
 
@@ -94,25 +89,27 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
         setTheme(R.style.MobileDialogTheme);
     }
 
-    private boolean hasComments() {
-        if (page == null) return false;
-        for (OptionCategory category : page.categories)
-            if (category.type == OptionCategory.TYPE_COMMENTS) return true;
-        return false;
-    }
-
     private boolean isPlayerSheet() {
-        return hasComments() || page != null && page.description;
+        return page != null && (page.comments || page.description != null);
     }
 
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
         if (state != null) {
-            popupAnchor = state.getParcelable("popup_anchor");
-            restoreDescription = state.getBoolean("description_sheet");
+            restoreMenu = state.getBoolean("menu_sheet");
+            restoreTime = state.getBoolean("share_time");
+            restoreOffset = state.getInt("sheet_offset");
         }
         root = MobileUi.column(this);
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(root);
+            if (insets == null || closing) return;
+            int bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
+            if (bottom == barInset) return;
+            barInset = bottom;
+            if (page != null && page.menu) updateWindow(false);
+        });
         setContentView(root);
         presenter = AppDialogPresenter.instance(this);
         presenter.setView(this);
@@ -127,136 +124,123 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
             boolean transparent,
             boolean overlay,
             int id) {
-        if (pendingPopup != null) {
+        boolean menu = restoreMenu;
+        if (pendingPopup != null && categories != null) {
             PopupRequest request = pendingPopup;
             pendingPopup = null;
             View anchor = request.anchor.get();
-            if (Objects.equals(request.title, title == null ? null : title.toString()) && anchor != null) {
-                android.graphics.Rect bounds = new android.graphics.Rect();
-                if (anchor.getGlobalVisibleRect(bounds)) {
-                    int[] position = new int[2];
-                    anchor.getLocationOnScreen(position);
-                    bounds.set(position[0], position[1], position[0] + anchor.getWidth(), position[1] + anchor.getHeight());
-                    popupAnchor = bounds;
-                }
-            }
+            menu |= anchor != null && Objects.equals(request.title, title == null ? null : title.toString());
         }
-        // Only a description requested by the mobile player uses the player sheet.
-        // Other long-text dialogs retain their normal presentation.
-        boolean description = (restoreDescription || pendingDescriptionTitle != null
-                && Objects.equals(pendingDescriptionTitle, title == null ? null : title.toString()))
-                && categories != null && categories.stream().anyMatch(c -> c.type == OptionCategory.TYPE_LONG_TEXT);
-        pendingDescriptionTitle = null;
-        restoreDescription = false;
-        if (description) popupAnchor = null;
-        if (page != null) backstack.push(page);
+        if (page != null && !page.categories.isEmpty()) {
+            rememberPage();
+            backstack.push(page);
+        }
         detachReceivers();
-        page =
-                new Page(
-                        categories == null ? Collections.emptyList() : new ArrayList<>(categories),
-                        title,
-                        transparent,
-                        overlay,
-                        id, description);
+        page = new Page(categories, title, transparent, overlay, id, menu, pendingParent, page);
+        page.offset = restoreOffset;
+        page.startAt = restoreTime;
+        pendingParent = null;
+        restoreMenu = restoreTime = false;
+        restoreOffset = 0;
         render();
+    }
+
+    private void rememberPage() {
+        if (scroller != null) page.offset = scroller.getScrollY();
+        CheckBox time = root.findViewById(R.id.mobile_share_time);
+        if (time != null) page.startAt = time.isChecked();
+    }
+
+    private void restoreScroll() {
+        if (page.comments || page.offset <= 0) return;
+        ScrollView target = scroller;
+        int offset = page.offset;
+        OneShotPreDrawListener.add(target, () -> {
+            if (target == scroller) target.scrollTo(0, offset);
+        });
+    }
+
+    private MobileSheetHeader header() {
+        CharSequence title = page.title;
+        int close = R.string.mobile_video_options_close;
+        if (page.description != null) {
+            title = getString(R.string.mobile_description_title);
+            close = R.string.mobile_description_close;
+        } else if (page.comments) {
+            title = getString(page.parent == null ? R.string.mobile_watch_comments : R.string.mobile_replies);
+            close = R.string.mobile_comments_close;
+        } else if (page.share) {
+            title = getString(R.string.mobile_watch_share);
+            close = R.string.mobile_share_close;
+        } else if (TextUtils.isEmpty(title)) title = getString(R.string.mobile_more);
+        return new MobileSheetHeader(root, title, close, canGoBack() ? this::goBack : null, this::finish);
     }
 
     private void render() {
         optionButtons.clear();
         root.removeAllViews();
-        boolean commentSheet = isPlayerSheet();
-        boolean ordinaryMenu = !commentSheet && popupAnchor == null
-                && page.categories.stream().noneMatch(category -> category.type == OptionCategory.TYPE_CHAT);
-        commentPanel = null;
-        commentHandle = null;
-        updateWindow(commentSheet);
-        root.setBackgroundColor(commentSheet ? Color.TRANSPARENT : MobileUi.background(this));
-        root.setClipToOutline(commentSheet || popupAnchor != null);
-        if (!commentSheet && popupAnchor != null) {
-            android.graphics.drawable.GradientDrawable surface = MobileUi.rounded(this, getColor(R.color.mobile_surface));
-            surface.setCornerRadius(MobileUi.dp(this, 28));
-            surface.setStroke(MobileUi.dp(this, 1), getColor(R.color.mobile_divider));
-            root.setBackground(surface);
-        }
-        LinearLayout panel = root;
-        if (commentSheet) {
-            panel = MobileUi.column(this);
-            commentPanel = panel;
-            panel.setClipToOutline(true);
-            root.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
-            View handle = new View(this);
-            commentHandle = handle;
-            handle.setBackground(MobileUi.rounded(this, 0xff5a5e66));
-            LinearLayout.LayoutParams grip = new LinearLayout.LayoutParams(MobileUi.dp(this, 36), MobileUi.dp(this, 4));
-            grip.gravity = Gravity.CENTER_HORIZONTAL;
-            grip.setMargins(0, MobileUi.dp(this, 10), 0, MobileUi.dp(this, 6));
-            panel.addView(handle, grip);
+        boolean sheet = isPlayerSheet() || page.menu;
+        boolean ordinaryMenu = !sheet && page.categories.stream()
+                .noneMatch(category -> category.type == OptionCategory.TYPE_CHAT);
+        sheetHeader = null;
+        root.animate().cancel();
+        root.setTranslationY(0);
+        root.setClipToOutline(sheet);
+        root.setBackgroundColor(MobileUi.background(this));
+        if (sheet) {
+            sheetHeader = header();
+            root.addView(sheetHeader, new LinearLayout.LayoutParams(-1, -2));
             updateCommentPanel();
-            LinearLayout header = new LinearLayout(this);
-            header.setGravity(Gravity.CENTER_VERTICAL);
-            TextView heading = MobileUi.text(this, getString(page.description ? R.string.mobile_description_title : R.string.mobile_watch_comments), 20);
-            heading.setTypeface(null, android.graphics.Typeface.BOLD);
-            header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
-            Button close = MobileUi.button(this, "", this::onBackPressed);
-            MobileUi.centerIcon(close, "close", 24);
-            close.setContentDescription(getString(page.description ? R.string.mobile_description_close : R.string.mobile_comments_close));
-            close.setBackgroundColor(Color.TRANSPARENT);
-            header.addView(close, new LinearLayout.LayoutParams(MobileUi.dp(this, 48), MobileUi.dp(this, 48)));
-            panel.addView(header);
-            View divider = new View(this);
-            divider.setBackgroundColor(getColor(R.color.mobile_feedback));
-            panel.addView(divider, new LinearLayout.LayoutParams(-1, MobileUi.dp(this, 1)));
-        } else if (popupAnchor != null) {
-            LinearLayout header = new LinearLayout(this);
-            header.setGravity(Gravity.CENTER_VERTICAL);
-            header.setPadding(MobileUi.dp(this, 12), MobileUi.dp(this, 8), MobileUi.dp(this, 8), 0);
-            TextView heading = MobileUi.text(this, page.title, 14);
-            heading.setTypeface(null, android.graphics.Typeface.BOLD);
-            heading.setMaxLines(2);
-            heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            heading.setPadding(MobileUi.dp(this, 4), MobileUi.dp(this, 8), MobileUi.dp(this, 8), MobileUi.dp(this, 8));
-            header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
-            Button close = MobileUi.button(this, "", this::finish);
-            MobileUi.centerIcon(close, "close", 20);
-            MobileUi.pillTouchFeedback(close);
-            close.setContentDescription(getString(R.string.mobile_video_options_close));
-            header.addView(close, new LinearLayout.LayoutParams(MobileUi.dp(this, 48), MobileUi.dp(this, 48)));
-            panel.addView(header);
-        } else panel.addView(
-                MobileUi.toolbar(
-                        this, page.title == null ? getString(R.string.mobile_brand_name)
-                                : page.title.toString().replace("SmartTube", "NikoTube"), this::onBackPressed));
+        } else {
+            root.addView(MobileUi.toolbar(this, page.title == null ? getString(R.string.mobile_brand_name)
+                    : page.title.toString().replace("SmartTube", "NikoTube"), this::onBackPressed));
+        }
         scroller = new ScrollView(this);
         body = MobileUi.column(this);
-        body.setPadding(MobileUi.dp(this, 12), MobileUi.dp(this, 8), MobileUi.dp(this, 12), MobileUi.dp(this, 16));
-        if (ordinaryMenu) body.setPadding(0, 0, 0, MobileUi.dp(this, 24));
-        if (commentSheet) {
+        body.setPadding(0, 0, 0, MobileUi.dp(this, 24));
+        if (sheet) {
             body.setBackgroundColor(Color.TRANSPARENT);
-            body.setPadding(0, MobileUi.dp(this, 8), 0, MobileUi.dp(this, 16));
+            body.setPadding(0, MobileUi.dp(this, 6), 0, MobileUi.dp(this, 16));
             scroller.setVerticalScrollBarEnabled(false);
+        } else if (!ordinaryMenu) {
+            body.setPadding(MobileUi.dp(this, 12), MobileUi.dp(this, 8), MobileUi.dp(this, 12), MobileUi.dp(this, 16));
         }
         scroller.addView(body);
-        if (popupAnchor != null && !commentSheet) body.setBackgroundColor(Color.TRANSPARENT);
-        panel.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (page.share) {
+            List<OptionItem> choices = new ArrayList<>();
+            for (OptionCategory group : page.categories) {
+                if (group.options != null) for (OptionItem item : group.options)
+                    if (item.getData() instanceof VideoShare) choices.add(item);
+            }
+            body.addView(new MobileShareView(this, choices, page.startAt, this::finish));
+        } else renderCategories(ordinaryMenu);
+        updateWindow(isPlayerSheet());
+        restoreScroll();
+    }
+
+    private void renderCategories(boolean ordinaryMenu) {
         boolean firstCategory = true;
         for (OptionCategory category : page.categories) {
             if (ordinaryMenu && !firstCategory) MobileUi.menuDivider(body);
             firstCategory = false;
-            if (category.title != null && category.type != OptionCategory.TYPE_COMMENTS) {
+            if (category.title != null && category.type != OptionCategory.TYPE_COMMENTS && page.description == null
+                    && !(page.menu && TextUtils.equals(page.title, category.title))) {
                 TextView heading = MobileUi.text(this, category.title, 13);
-                heading.setTextColor(ordinaryMenu ? getColor(R.color.mobile_text_secondary) : MobileUi.accent(this));
+                heading.setTextColor(ordinaryMenu || page.menu ? getColor(R.color.mobile_text_secondary) : MobileUi.accent(this));
                 heading.setTypeface(null, android.graphics.Typeface.BOLD);
-                heading.setPaddingRelative(MobileUi.dp(this, ordinaryMenu ? 16 : 4), MobileUi.dp(this, 24), MobileUi.dp(this, 16), MobileUi.dp(this, 8));
+                heading.setPaddingRelative(MobileUi.dp(this, ordinaryMenu || page.menu ? 16 : 4), MobileUi.dp(this, page.menu ? 12 : 24), MobileUi.dp(this, 16), MobileUi.dp(this, 8));
                 body.addView(heading);
             }
             if (category.options == null) continue;
             if (category.type == OptionCategory.TYPE_RADIO_LIST) {
                 RadioGroup radio = new RadioGroup(this);
+                if (page.menu) radio.setPaddingRelative(MobileUi.dp(this, 16), 0, 0, 0);
                 body.addView(radio);
                 for (OptionItem item : category.options) {
                     RadioButton button = new RadioButton(this);
                     button.setText(label(item));
-                    if (ordinaryMenu) MobileUi.menuControl(button);
+                    if (ordinaryMenu || page.menu) MobileUi.menuControl(button);
                     else MobileUi.settingsControl(button);
                     button.setId(android.view.View.generateViewId());
                     radio.addView(button);
@@ -275,11 +259,14 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
                 for (OptionItem item : category.options) {
                     if (category.type == OptionCategory.TYPE_CHECKBOX_LIST
                             || category.type == OptionCategory.TYPE_SINGLE_SWITCH) {
-                        CompoundButton button = ordinaryMenu && category.type == OptionCategory.TYPE_SINGLE_SWITCH
+                        CompoundButton button = (ordinaryMenu || page.menu) && category.type == OptionCategory.TYPE_SINGLE_SWITCH
                                 ? new Switch(this) : new CheckBox(this);
                         button.setText(label(item));
-                        if (ordinaryMenu) MobileUi.menuControl(button);
+                        if (ordinaryMenu || page.menu) MobileUi.menuControl(button);
                         else MobileUi.settingsControl(button);
+                        if (page.menu && button instanceof CheckBox) {
+                            ((LinearLayout.LayoutParams) button.getLayoutParams()).setMarginStart(MobileUi.dp(this, 16));
+                        }
                         optionButtons.put(item, button);
                         button.setChecked(item.isSelected());
                         body.addView(button);
@@ -290,30 +277,22 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
                                     button.setChecked(item.isSelected());
                                 });
                     } else if (category.type == OptionCategory.TYPE_LONG_TEXT) {
-                        TextView text = MobileUi.text(this, item.getTitle(), 16);
-                        text.setTextIsSelectable(true);
-                        text.setMovementMethod(LinkMovementMethod.getInstance());
-                        if (page.description) {
-                            LinkifyCompat.addLinks(text, LinkifyCompat.WEB_URLS | LinkifyCompat.TIME_CODES,
-                                    new LinkifyCompat.LinkifyClickHandler() {
-                                        @Override public void onUrlClick(String link) {
-                                            com.liskovsoft.smartyoutubetv2.common.utils.Utils.openUrlInternally(
-                                                    MobileDialogActivity.this, android.net.Uri.parse(link));
-                                        }
-
-                                        @Override public void onTimeClick(String timeCode) {
-                                            com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter
-                                                    .instance(MobileDialogActivity.this).setPosition(timeCode);
-                                        }
-                                    });
+                        if (page.description != null) {
+                            body.addView(new MobileDescriptionView(this, page.description, item.getTitle()));
+                        } else {
+                            TextView text = MobileUi.text(this, item.getTitle(), 16);
+                            text.setTextIsSelectable(true);
+                            text.setMovementMethod(LinkMovementMethod.getInstance());
+                            body.addView(text);
                         }
-                        body.addView(text);
                     } else if (category.type == OptionCategory.TYPE_COMMENTS
                             && item.getCommentsReceiver() != null)
                         bindComments(item.getCommentsReceiver());
                     else if (category.type == OptionCategory.TYPE_CHAT
                             && item.getChatReceiver() != null) bindChat(item.getChatReceiver());
-                    else {
+                    else if (page.menu) {
+                        body.addView(MobileActionRow.create(this, item, label(item), () -> select(item, true)));
+                    } else {
                         Button option = MobileUi.button(this, label(item), () -> select(item, true));
                         if (ordinaryMenu) MobileUi.menuControl(option);
                         else MobileUi.settingsControl(option);
@@ -321,7 +300,6 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
                     }
                 }
         }
-        if (popupAnchor != null && !commentSheet) updateWindow(false);
     }
 
     private void updateWindow(boolean commentSheet) {
@@ -331,13 +309,18 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
         params.width = WindowManager.LayoutParams.MATCH_PARENT;
         params.x = params.y = 0;
         params.gravity = commentSheet ? Gravity.BOTTOM : Gravity.TOP;
+        params.flags &= ~(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH | WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         if (commentSheet) {
             android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
             getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
             if (fullscreenComments()) {
                 params.width = Math.min(MobileUi.dp(this, 400), metrics.widthPixels / 2);
                 params.height = WindowManager.LayoutParams.MATCH_PARENT;
-                params.gravity = Gravity.RIGHT | Gravity.TOP;
+                // The video occupies the start of the watch layout. WindowManager
+                // needs the physical edge opposite the player, including in RTL.
+                params.gravity = Gravity.getAbsoluteGravity(Gravity.END | Gravity.TOP,
+                        getResources().getConfiguration().getLayoutDirection());
             } else {
                 int videoHeight = Math.min(metrics.heightPixels / 2,
                         metrics.widthPixels * 9 / 16 + MobileUi.dp(this, 56));
@@ -352,36 +335,23 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
             }
             params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                     | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
-        } else if (popupAnchor != null) {
-            android.graphics.Rect visible = new android.graphics.Rect();
-            getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
-            if (visible.isEmpty()) visible.set(0, 0, getResources().getDisplayMetrics().widthPixels,
-                    getResources().getDisplayMetrics().heightPixels);
-            int gap = MobileUi.dp(this, 8);
-            params.width = Math.min(MobileUi.dp(this, 320), visible.width() - gap * 2);
-            params.height = Math.min(MobileUi.dp(this, 520), visible.height() * 2 / 3);
-            if (root.getChildCount() > 0) {
-                root.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-                params.height = Math.min(params.height, root.getMeasuredHeight());
-            }
-            params.gravity = Gravity.TOP | Gravity.LEFT;
-            params.x = Math.max(visible.left + gap, Math.min(popupAnchor.right - params.width, visible.right - params.width - gap));
-            int below = popupAnchor.bottom + gap;
-            params.y = below + params.height <= visible.bottom - gap ? below
-                    : Math.max(visible.top + gap, popupAnchor.top - params.height - gap);
-            params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                    | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
+        } else if (page.menu) {
+            android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+            params.width = Math.min(getResources().getDimensionPixelSize(R.dimen.mobile_sheet_max_width), metrics.widthPixels);
+            params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            root.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            params.height = Math.min(root.getMeasuredHeight() + barInset, Math.round(metrics.heightPixels * .82f));
+            params.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
+            params.dimAmount = .5f;
         } else {
             params.height = WindowManager.LayoutParams.MATCH_PARENT;
-            params.flags &= ~(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                    | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
         }
         getWindow().setAttributes(params);
         getWindow().getDecorView().setSystemUiVisibility(commentSheet && fullscreenComments()
                 ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
-        setFinishOnTouchOutside(!commentSheet && popupAnchor != null);
+        setFinishOnTouchOutside(page.menu);
         updatePlayerCommentsWidth(commentSheet && fullscreenComments() ? params.width : 0);
     }
 
@@ -395,7 +365,10 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
 
     @Override
     public boolean onTouchEvent(android.view.MotionEvent event) {
-        if (isPlayerSheet() && event.getActionMasked() == android.view.MotionEvent.ACTION_OUTSIDE) return true;
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_OUTSIDE) {
+            if (page != null && page.menu) finish();
+            return true;
+        }
         return super.onTouchEvent(event);
     }
 
@@ -404,29 +377,17 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
     }
 
     private void updateCommentPanel() {
-        if (commentPanel == null) return;
-        float radius = MobileUi.dp(this, 24);
-        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{getColor(R.color.mobile_surface), getColor(R.color.mobile_player_panel)});
-        background.setStroke(MobileUi.dp(this, 1), getColor(R.color.mobile_divider));
-        background.setCornerRadii(fullscreenComments()
-                ? new float[]{radius, radius, 0, 0, 0, 0, radius, radius}
-                : new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
-        // Paint the whole sheet window and extend its outline past the bottom edge.
-        // Keep the watch page covered without a visible seam beneath the comments.
-        android.graphics.drawable.LayerDrawable surface = new android.graphics.drawable.LayerDrawable(
-                new android.graphics.drawable.Drawable[]{background});
-        surface.setLayerInset(0, 0, 0, 0, -MobileUi.dp(this, 1));
-        root.setBackground(surface);
-        commentPanel.setBackgroundColor(Color.TRANSPARENT);
-        commentHandle.setVisibility(fullscreenComments() ? View.GONE : View.VISIBLE);
+        if (sheetHeader != null) sheetHeader.update(isPlayerSheet() && fullscreenComments(), page.menu);
     }
 
     @Override
     public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
-        if (page != null) {
+        if (page == null) return;
+        if (page.menu) {
+            rememberPage();
+            render();
+        } else {
             updateWindow(isPlayerSheet());
             updateCommentPanel();
         }
@@ -468,177 +429,16 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
     }
 
     private void bindComments(CommentsReceiver receiver) {
-        comments = receiver;
-        messages.clear();
-        commentViews.clear();
-        commentLikes.clear();
-        commentItems.clear();
-        currentGroup = null;
-        TextView status = MobileUi.text(this, receiver.getLoadingMessage(), 16);
-        body.addView(status);
-        receiver.setCallback(
-                new CommentsReceiver.Callback() {
-                    public void onCommentGroup(CommentGroup group) {
-                        runOnUiThread(
-                                () -> {
-                                    if (comments != receiver || closing) return;
-                                    if (group == null || group.getComments() == null) {
-                                        status.setText(receiver.getErrorMessage());
-                                        return;
-                                    }
-                                    status.setVisibility(android.view.View.GONE);
-                                    currentGroup = group;
-                                    for (CommentItem item : group.getComments()) {
-                                        if (item == null || android.text.TextUtils.isEmpty(item.getMessage())) continue;
-                                        if (messages.stream()
-                                                .noneMatch(
-                                                        x ->
-                                                                Objects.equals(
-                                                                        x.getId(), item.getId()))) {
-                                            messages.add(item);
-                                            appendComment(item, receiver);
-                                        }
-                                    }
-                                    if (group.getNextCommentsKey() != null) {
-                                        appendLoadMore(receiver, group);
-                                    } else if (messages.isEmpty()) {
-                                        status.setVisibility(android.view.View.VISIBLE);
-                                        status.setText(receiver.getErrorMessage());
-                                    }
-                                });
-                    }
-
-                    public void onBackup(CommentsReceiver.Backup saved) {
-                        if (saved instanceof Backup)
-                            runOnUiThread(
-                                    () -> {
-                                        if (comments != receiver || closing) return;
-                                        Backup backup = (Backup) saved;
-                                        currentGroup = backup.group;
-                                        status.setVisibility(android.view.View.GONE);
-                                        messages.addAll(backup.items);
-                                        for (CommentItem item : backup.items)
-                                            appendComment(item, receiver);
-                                        if (currentGroup != null
-                                                && currentGroup.getNextCommentsKey() != null)
-                                            appendLoadMore(receiver, currentGroup);
-                                        ScrollView restoredScroller = scroller;
-                                        restoredScroller.post(() -> {
-                                            if (comments == receiver && scroller == restoredScroller)
-                                                restoredScroller.scrollTo(0, backup.scrollY);
-                                        });
-                                    });
-                        else receiver.onStart();
-                    }
-
-                    public void onSync(CommentItem item) {
-                        runOnUiThread(
-                                () -> {
-                                    if (comments != receiver || closing) return;
-                                    TextView text = commentViews.get(item.getId());
-                                    if (text != null) text.setText(commentLabel(item));
-                                    commentItems.put(item.getId(), item);
-                                    Button like = commentLikes.get(item.getId());
-                                    if (like != null) updateCommentLike(like, item);
-                                });
-                    }
-                });
-        receiver.onStart();
-    }
-
-    private void appendLoadMore(CommentsReceiver receiver, CommentGroup group) {
-        Button more = MobileUi.button(this, getString(R.string.mobile_comments_more), () -> {});
-        more.setTextColor(Color.WHITE);
-        MobileUi.browseFeedback(more, false);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, MobileUi.dp(this, 48));
-        params.setMargins(MobileUi.dp(this, 16), MobileUi.dp(this, 8), MobileUi.dp(this, 16), 0);
-        body.addView(more, params);
-        more.setOnClickListener(v -> {
-            body.removeView(more);
-            receiver.onLoadMore(group);
-        });
-    }
-
-    private CharSequence commentLabel(CommentItem i) {
-        String author = i.getAuthorName() == null ? "" : i.getAuthorName();
-        String label = author
-                + (i.getPublishedDate() == null ? "" : "  ·  " + i.getPublishedDate())
-                + "\n"
-                + (i.getMessage() == null ? "" : i.getMessage());
-        android.text.SpannableString text = new android.text.SpannableString(label);
-        int authorEnd = author.length();
-        text.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, authorEnd, 0);
-        int dateEnd = label.indexOf('\n');
-        text.setSpan(new android.text.style.ForegroundColorSpan(getColor(R.color.mobile_text_secondary)), authorEnd, dateEnd, 0);
-        text.setSpan(new android.text.style.RelativeSizeSpan(0.85f), 0, dateEnd, 0);
-        return text;
-    }
-
-    private void updateCommentLike(Button button, CommentItem item) {
-        button.setText(item.getLikeCount() == null ? "" : item.getLikeCount());
-        int color = getColor(item.isLiked() ? R.color.mobile_comment_heart : R.color.mobile_text_secondary);
-        MobilePlayerIcon heart = new MobilePlayerIcon(item.isLiked() ? "heart-filled" : "heart");
-        heart.setBounds(0, 0, MobileUi.dp(this, 20), MobileUi.dp(this, 20));
-        heart.setColorFilter(new android.graphics.PorterDuffColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN));
-        button.setCompoundDrawablesRelative(heart, null, null, null);
-        button.setCompoundDrawablePadding(MobileUi.dp(this, 8));
-        button.setTextColor(color);
-        button.setSelected(item.isLiked());
-        button.setContentDescription(getString(item.isLiked()
-                ? R.string.mobile_comments_unlike : R.string.mobile_comments_like));
-    }
-
-    private void appendComment(CommentItem item, CommentsReceiver receiver) {
-        commentItems.put(item.getId(), item);
-        TextView text = MobileUi.text(this, commentLabel(item), 15);
-        text.setPadding(0, 0, 0, 0);
-        text.setLineSpacing(MobileUi.dp(this, 5), 1);
-        LinearLayout row = new LinearLayout(this);
-        row.setPadding(MobileUi.dp(this, 16), MobileUi.dp(this, 16), MobileUi.dp(this, 16), MobileUi.dp(this, 8));
-        ImageView photo = new ImageView(this);
-        photo.setBackground(MobileUi.rounded(this, getColor(R.color.mobile_surface)));
-        photo.setClipToOutline(true);
-        row.addView(photo, new LinearLayout.LayoutParams(MobileUi.dp(this, 40), MobileUi.dp(this, 40)));
-        Glide.with(this).load(item.getAuthorPhoto()).circleCrop().into(photo);
-        text.setMinHeight(MobileUi.dp(this, 48));
-        text.setOnClickListener(v -> receiver.onCommentClicked(commentItems.get(item.getId())));
-        text.setOnLongClickListener(
-                v -> {
-                    receiver.onCommentLongClicked(commentItems.get(item.getId()));
-                    return true;
-                });
-        LinearLayout content = MobileUi.column(this);
-        content.setBackgroundColor(Color.TRANSPARENT);
-        LinearLayout.LayoutParams contentParams = new LinearLayout.LayoutParams(0, -2, 1);
-        contentParams.setMarginStart(MobileUi.dp(this, 12));
-        row.addView(content, contentParams);
-        content.addView(text);
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(Gravity.CENTER_VERTICAL);
-        content.addView(actions);
-        Button like = MobileUi.button(this, "", () -> receiver.onCommentLongClicked(commentItems.get(item.getId())));
-        updateCommentLike(like, item);
-        MobileUi.pillTouchFeedback(like);
-        actions.addView(like, new LinearLayout.LayoutParams(-2, MobileUi.dp(this, 48)));
-        if (item.getNestedCommentsKey() != null && item.getReplyCount() != null) {
-            Button replies = MobileUi.button(this, item.getReplyCount() + "  ›",
-                    () -> receiver.onCommentClicked(commentItems.get(item.getId())));
-            replies.setTextColor(Color.WHITE);
-            MobilePlayerIcon arrow = new MobilePlayerIcon("chevron-right");
-            arrow.setBounds(0, 0, MobileUi.dp(this, 16), MobileUi.dp(this, 16));
-            replies.setText(item.getReplyCount());
-            replies.setCompoundDrawablesRelative(null, null, arrow, null);
-            replies.setCompoundDrawablePadding(MobileUi.dp(this, 6));
-            actions.addView(replies, new LinearLayout.LayoutParams(-2, MobileUi.dp(this, 48)));
-        }
-        body.addView(row);
-        View divider = new View(this);
-        divider.setBackgroundColor(getColor(R.color.mobile_divider));
-        LinearLayout.LayoutParams separator = new LinearLayout.LayoutParams(-1, MobileUi.dp(this, 1));
-        separator.setMargins(MobileUi.dp(this, 16), 0, MobileUi.dp(this, 16), 0);
-        body.addView(divider, separator);
-        commentViews.put(item.getId(), text);
-        commentLikes.put(item.getId(), like);
+        comments = new MobileCommentList(this, scroller, receiver, page.parent, page.parent == null ? parent -> {
+            pendingParent = parent;
+            try {
+                receiver.onCommentClicked(parent.item);
+            } finally {
+                pendingParent = null;
+            }
+        } : null);
+        body.addView(comments, new LinearLayout.LayoutParams(-1, -2));
+        comments.start();
     }
 
     private void bindChat(ChatReceiver receiver) {
@@ -661,10 +461,8 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
 
     private void detachReceivers() {
         if (comments != null) {
-            CommentsReceiver receiver = comments;
+            comments.detach();
             comments = null;
-            receiver.onFinish(new Backup(messages, currentGroup, scroller == null ? 0 : scroller.getScrollY()));
-            receiver.setCallback(null);
         }
         if (chat != null) {
             chat.setCallback(null);
@@ -704,13 +502,13 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
 
     @Override
     public boolean isTransparent() {
-        return page != null && (page.transparent || isPlayerSheet() || popupAnchor != null);
+        return page != null && (page.transparent || isPlayerSheet() || page.menu);
     }
 
     @Override
     public boolean isOverlay() {
         // The portrait player is already above the sheet; TV dialog fitting would shrink it.
-        return page != null && (page.overlay || isPlayerSheet() || popupAnchor != null);
+        return page != null && (page.overlay || isPlayerSheet() || page.menu);
     }
 
     @Override
@@ -734,7 +532,7 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
         paused = true;
         // Fullscreen can temporarily pause this window while the watch Activity rotates.
         // Watch navigation, video replacement and explicit dismissal own comment closure.
-        if (page != null && !isPlayerSheet() && popupAnchor != null && !isChangingConfigurations()) finish();
+        if (page != null && page.menu && !isChangingConfigurations()) finish();
         super.onPause();
     }
 
@@ -757,8 +555,12 @@ public class MobileDialogActivity extends MobileActivity implements AppDialogVie
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putBoolean("description_sheet", page != null && page.description);
-        if (popupAnchor != null) state.putParcelable("popup_anchor", popupAnchor);
+        if (page != null) {
+            rememberPage();
+            state.putBoolean("menu_sheet", page.menu);
+            state.putBoolean("share_time", page.startAt);
+            state.putInt("sheet_offset", page.offset);
+        }
     }
 
     @Override

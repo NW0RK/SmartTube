@@ -26,9 +26,11 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerU
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.VideoShare;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.views.PersistentPlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.VideoMenuPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.VideoMenuPresenter.VideoMenuCallback;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.AutoFrameRateSettingsPresenter;
@@ -512,7 +514,7 @@ public class PlayerUIController extends BasePlayerController {
 
         String title = String.format("%s - %s", video.getTitleFull(), video.getAuthor());
 
-        dialogPresenter.appendLongTextCategory(title, UiOptionItem.from(description));
+        dialogPresenter.appendLongTextCategory(title, UiOptionItem.from(description, null, false, video));
 
         dialogPresenter.showDialog(title);
     }
@@ -529,9 +531,16 @@ public class PlayerUIController extends BasePlayerController {
         AppDialogPresenter dialogPresenter = getAppDialogPresenter();
 
         int positionSec = Utils.toSec(getPlayer().getPositionMs());
-        AppDialogUtil.appendShareLinkDialogItem(getContext(), dialogPresenter, getVideo(), positionSec);
-        AppDialogUtil.appendShareQRLinkDialogItem(getContext(), dialogPresenter, getVideo(), positionSec);
-        AppDialogUtil.appendShareEmbedLinkDialogItem(getContext(), dialogPresenter, getVideo(), positionSec);
+        if (video.videoId != null && getPlayer() instanceof PersistentPlaybackView) {
+            for (int action : new int[]{R.string.share_link, R.string.share_qr_link, R.string.share_embed_link}) {
+                VideoShare share = new VideoShare(video.videoId, positionSec, action);
+                dialogPresenter.appendSingleButton(share.option(getContext(), dialogPresenter));
+            }
+        } else {
+            AppDialogUtil.appendShareLinkDialogItem(getContext(), dialogPresenter, video, positionSec);
+            AppDialogUtil.appendShareQRLinkDialogItem(getContext(), dialogPresenter, video, positionSec);
+            AppDialogUtil.appendShareEmbedLinkDialogItem(getContext(), dialogPresenter, video, positionSec);
+        }
 
         dialogPresenter.showDialog(getVideo().getTitle());
     }
