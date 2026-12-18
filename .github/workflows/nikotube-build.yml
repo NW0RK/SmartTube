@@ -49,7 +49,21 @@ jobs:
           ./gradlew --no-daemon --max-workers=3 \
             -PsharedModulesRoot=build/SharedModules -PmediaServiceCoreRoot=build/MediaServiceCore \
             :smarttubetv:lintStstableRelease
-      - name: Sign and verify the stable universal APK
+      - name: Check the stable package and version
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            JAVA_HOME="$JAVA_HOME_17_X64" sdkmanager "build-tools;34.0.0"
+          fi
+          apk=NikoTube_stable_32.78_universal.apk
+          unsigned="smarttubetv/build/outputs/apk/ststable/release/$apk"
+          "$tools/aapt" dump badging "$unsigned" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='org.smarttube.stable' versionCode='2468' versionName='32.78'" "$RUNNER_TEMP/badging.txt"
+          echo "APK=$apk" >> "$GITHUB_ENV"
+          echo "UNSIGNED_APK=$unsigned" >> "$GITHUB_ENV"
+          echo "APK_SIGNER=$tools/apksigner" >> "$GITHUB_ENV"
+      - name: Sign the stable universal APK
         env:
           SIGNING_KEY: ${{ secrets.NIKOTUBE_SIGNING_KEY }}
           STORE_PASSWORD: ${{ secrets.NIKOTUBE_STORE_PASSWORD }}
@@ -58,22 +72,21 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d -name '*.[0-9].[0-9]' | sort -V | tail -1)
-          apk=NikoTube_stable_32.78_universal.apk
-          unsigned="smarttubetv/build/outputs/apk/ststable/release/$apk"
-          package=$("$tools/aapt" dump badging "$unsigned")
-          grep -Fq "package: name='org.smarttube.stable' versionCode='2468' versionName='32.78'" <<< "$package"
           key=$(mktemp "$RUNNER_TEMP/nikotube.XXXXXX")
           trap 'rm -f "$key"' EXIT
           printf '%s' "$SIGNING_KEY" | base64 --decode > "$key"
           mkdir signed
-          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+          "$APK_SIGNER" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
-            --out "signed/$apk" "$unsigned"
-          cert=$("$tools/apksigner" verify --verbose --print-certs "signed/$apk")
-          grep -Fx "Signer #1 certificate SHA-256 digest: edd54206ec6877d12ec8b23ef5c075d9fea973e54beeaf158674c49945096c6b" <<< "$cert"
+            --out "signed/$APK" "$UNSIGNED_APK"
+      - name: Verify the release certificate and checksum
+        run: |
+          set -euo pipefail
           cd signed
-          sha256sum "$apk" | tee SHA256SUMS.txt
+          "$APK_SIGNER" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/verified.txt"
+          fingerprint=$(awk '/certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/verified.txt")
+          test "$fingerprint" = edd54206ec6877d12ec8b23ef5c075d9fea973e54beeaf158674c49945096c6b
+          sha256sum "$APK" | tee SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: NikoTube-32.78-stable

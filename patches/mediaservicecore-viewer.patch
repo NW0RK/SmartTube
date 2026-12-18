@@ -133,7 +133,7 @@ index 22f6d35f..b07a1c1a 100644
  
      public String getFeedbackToken() {
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonHelper.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonHelper.kt
-index 01d79fdd..387953f8 100644
+index 01d79fdd..aa5b0eab 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonHelper.kt
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonHelper.kt
 @@ -123,7 +123,8 @@ internal fun VideoItem.getPlaylistId() = navigationEndpoint?.getPlaylistId()
@@ -146,17 +146,29 @@ index 01d79fdd..387953f8 100644
  internal fun VideoItem.isMovie() = STATUS_STYLE_MOVIE == getStatusStyle() && getVideoId() == null
  internal fun VideoItem.getFeedbackTokens() = menu?.getFeedbackTokens()
  private fun VideoItem.getStatusStyle() = badges?.firstNotNullOfOrNull { it?.metadataBadgeRenderer?.style }
-@@ -215,7 +216,8 @@ internal fun TileItem.getRichTextTileText() = header?.richTextTileHeaderRenderer
+@@ -215,7 +216,9 @@ internal fun TileItem.getRichTextTileText() = header?.richTextTileHeaderRenderer
  internal fun TileItem.getContinuationToken() = onSelectCommand?.getContinuations()?.getContinuationToken()
  internal fun TileItem.isUpcoming() = BADGE_STYLE_UPCOMING == getBadgeStyle()
  internal fun TileItem.isMovie() = STATUS_STYLE_MOVIE == getStatusStyle() && getVideoId() == null // a movie has browseId instead of videoId
 -internal fun TileItem.isShorts() = BADGE_STYLE_SHORTS == getBadgeStyle() || TILE_STYLE_SHORTS == getTileStyle()
 +internal fun TileItem.isShorts() = onSelectCommand?.reelWatchEndpoint != null ||
-+    BADGE_STYLE_SHORTS == getBadgeStyle() || TILE_STYLE_SHORTS == getTileStyle()
++    TILE_STYLE_SHORTS == getTileStyle() ||
++    header?.tileHeaderRenderer?.thumbnailOverlays?.any { it?.thumbnailOverlayTimeStatusRenderer?.style == BADGE_STYLE_SHORTS } == true
  internal fun TileItem.getQuery() = onSelectCommand?.getQuery()
  private fun TileItem.Header.getBadgeStyle() = tileHeaderRenderer?.thumbnailOverlays?.firstNotNullOfOrNull { it?.thumbnailOverlayTimeStatusRenderer?.style }
  private fun TileItem.Metadata.getStatusStyle() = tileMetadataRenderer?.lines?.firstNotNullOfOrNull { it?.lineRenderer?.items?.firstNotNullOfOrNull { it?.lineItemRenderer?.badge?.metadataBadgeRenderer?.style } }
-@@ -336,7 +338,21 @@ internal fun ItemWrapper.getPlaylistIndex() = getVideoItem()?.getPlaylistIndex()
+@@ -270,6 +273,10 @@ internal fun LockupItem.getFeedbackTokens() =
+ internal fun LockupItem.getChannelId() = rendererContext?.getBrowseId()
+ private fun LockupItem.getBadge() = getOverlays()?.firstNotNullOfOrNull { it?.thumbnailOverlayBadgeViewModel?.thumbnailBadges
+     ?: it?.thumbnailBottomOverlayViewModel?.badges }?.firstNotNullOfOrNull { it?.thumbnailBadgeViewModel }
++private fun LockupItem.hasBadge(style: String) = getOverlays()?.any { overlay ->
++    val badges = overlay?.thumbnailOverlayBadgeViewModel?.thumbnailBadges ?: overlay?.thumbnailBottomOverlayViewModel?.badges
++    badges?.any { it?.thumbnailBadgeViewModel?.badgeStyle == style } == true
++} == true
+ private fun LockupItem.getOverlays() = getThumbnailView()?.overlays
+ private fun LockupItem.getThumbnailView() = contentImage?.thumbnailViewModel ?: contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel
+ 
+@@ -336,7 +343,23 @@ internal fun ItemWrapper.getPlaylistIndex() = getVideoItem()?.getPlaylistIndex()
  internal fun ItemWrapper.isLive() = getVideoItem()?.isLive() ?: getMusicItem()?.isLive() ?: getTileItem()?.isLive() ?: getLockupItem()?.isLive() ?: false
  internal fun ItemWrapper.isUpcoming() = getVideoItem()?.isUpcoming() ?: getMusicItem()?.isUpcoming() ?: getTileItem()?.isUpcoming() ?: false
  internal fun ItemWrapper.isMovie() = getVideoItem()?.isMovie() ?: getTileItem()?.isMovie() ?: false
@@ -164,35 +176,47 @@ index 01d79fdd..387953f8 100644
 +internal fun ItemWrapper.isShorts() = reelItemRenderer != null || shortsLockupViewModel != null ||
 +    getVideoItem()?.isShorts() == true || getTileItem()?.isShorts() == true ||
 +    lockupViewModel?.rendererContext?.commandContext?.onTap?.innertubeCommand?.reelWatchEndpoint != null ||
-+    lockupViewModel?.getBadge()?.badgeStyle == "THUMBNAIL_OVERLAY_BADGE_STYLE_SHORTS"
++    lockupViewModel?.hasBadge("THUMBNAIL_OVERLAY_BADGE_STYLE_SHORTS") == true
 +
 +internal fun ItemWrapper.getAuthorThumbnail() = getVideoItem()?.channelThumbnail ?:
 +    getVideoItem()?.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail ?:
-+    lockupViewModel?.metadata?.lockupMetadataViewModel?.image?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image
++    (getVideoItem()?.avatar ?: lockupViewModel?.metadata?.lockupMetadataViewModel?.image)
++        ?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image
 +
 +private fun String?.isAdBadge() = this == "BADGE_STYLE_TYPE_AD" || this == "BADGE_STYLE_TYPE_SPONSORED" ||
 +    this == "BADGE_STYLE_TYPE_PROMOTED"
 +
 +internal fun ItemWrapper.isPromoted() = getVideoItem()?.badges?.any { it?.metadataBadgeRenderer?.style.isAdBadge() } == true ||
 +    tileRenderer?.getStatusStyle().isAdBadge() || tileRenderer?.contentType == "TILE_CONTENT_TYPE_AD" ||
-+    tileRenderer?.style == "TILE_STYLE_YTLR_AD" || lockupViewModel?.getBadge()?.badgeStyle == "THUMBNAIL_OVERLAY_BADGE_STYLE_AD"
++    tileRenderer?.style == "TILE_STYLE_YTLR_AD" || lockupViewModel?.hasBadge("THUMBNAIL_OVERLAY_BADGE_STYLE_AD") == true
++
  internal fun ItemWrapper.getDescriptionText() = getTileItem()?.getRichTextTileText()
  internal fun ItemWrapper.getContinuationToken() = getTileItem()?.getContinuationToken() ?: getContinuationItem()?.getContinuationToken()
  internal fun ItemWrapper.getFeedbackToken() = getFeedbackTokens()?.getOrNull(0)
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonItems.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonItems.kt
-index 0dabb474..4985374e 100644
+index 0dabb474..dd160484 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonItems.kt
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonItems.kt
-@@ -325,6 +325,8 @@ internal data class TileMetadataRenderer(
+@@ -324,7 +324,18 @@ internal data class TileMetadataRenderer(
+     }
  }
  
++internal data class CreatorAvatar(val decoratedAvatarViewModel: Avatar?) {
++    data class Avatar(val avatar: Content?) {
++        data class Content(val avatarViewModel: Model?) {
++            data class Model(val image: ThumbnailItem?)
++        }
++    }
++}
++
  internal data class VideoItem(
++    val avatar: CreatorAvatar? = null,
 +    val channelThumbnail: ThumbnailItem? = null,
 +    val channelThumbnailSupportedRenderers: ChannelThumbnails? = null,
      val thumbnail: ThumbnailItem?,
      val title: TextItem?,
      val headline: TextItem?,
-@@ -343,6 +345,10 @@ internal data class VideoItem(
+@@ -343,6 +354,10 @@ internal data class VideoItem(
      val navigationEndpoint: NavigationEndpointItem?,
      val lengthText: TextItem?
  ) {
@@ -203,25 +227,16 @@ index 0dabb474..4985374e 100644
      data class BadgeItem(
          val liveBadge: LiveBadge?,
          val upcomingEventBadge: UpcomingEventBadge?,
-@@ -527,8 +533,17 @@ internal data class LockupItem(
+@@ -527,7 +542,8 @@ internal data class LockupItem(
          data class LockupMetadataViewModel(
              val title: TextItem?, // title
              val metadata: NestedMetadataItem?, // subtitle, channelId
 -            val menuButton: MenuButton?
 +            val menuButton: MenuButton?,
-+            val image: Image? = null
++            val image: CreatorAvatar? = null
          ) {
-+            data class Image(val decoratedAvatarViewModel: Avatar?) {
-+                data class Avatar(val avatar: Content?) {
-+                    data class Content(val avatarViewModel: Model?) {
-+                        data class Model(val image: ThumbnailItem?)
-+                    }
-+                }
-+            }
-+
              data class NestedMetadataItem(
                  val contentMetadataViewModel: ContentMetadataViewModel?
-             ) {
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/BaseMediaGroup.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/BaseMediaGroup.kt
 index 512804f3..c64e8a49 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/BaseMediaGroup.kt
