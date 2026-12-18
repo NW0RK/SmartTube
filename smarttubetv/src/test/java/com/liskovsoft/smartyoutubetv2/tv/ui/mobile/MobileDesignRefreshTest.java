@@ -74,7 +74,7 @@ public class MobileDesignRefreshTest {
         assertEquals(View.GONE, status.getChildAt(3).getVisibility());
         assertEquals(1, feed.adapter.getItemCount());
     }
-    @Test public void scrollingHidesNavigationAndRestoresMeasuredSpaceWithoutPaddingDrift() {
+    @Test public void scrollingKeepsNavigationVisibleAndImeRestoresSpaceWithoutPaddingDrift() {
         Context c=context(); LinearLayout content=MobileUi.column(c), tabs=new LinearLayout(c);
         ScrollView scroll=new ScrollView(c); TextView items=new TextView(c); items.setMinHeight(2000);
         scroll.addView(items); scroll.setPadding(0,0,0,7); content.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
@@ -86,34 +86,38 @@ public class MobileDesignRefreshTest {
         assertTrue(reserved>0);
         scroll.scrollTo(0,100);
         assertEquals(View.VISIBLE,tabs.getVisibility()); // Restoring position is not a gesture.
-        shell.onUserScroll(100);
+        scroll.scrollBy(0,200);
+        assertEquals(View.VISIBLE,tabs.getVisibility());
+        assertEquals(reserved,((FrameLayout.LayoutParams)content.getLayoutParams()).bottomMargin);
+        shell.setKeyboardVisible(true);
+        shell.measure(View.MeasureSpec.makeMeasureSpec(320,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(340,View.MeasureSpec.EXACTLY));
         assertEquals(View.GONE,tabs.getVisibility());
         assertEquals(0,((FrameLayout.LayoutParams)content.getLayoutParams()).bottomMargin);
-        shell.setKeyboardVisible(true); shell.onUserScroll(-1);
-        assertEquals(View.GONE,tabs.getVisibility());
-        shell.setKeyboardVisible(false); shell.onUserScroll(-100);
+        shell.setKeyboardVisible(false);
+        shell.measure(View.MeasureSpec.makeMeasureSpec(320,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(640,View.MeasureSpec.EXACTLY));
         assertEquals(View.VISIBLE,tabs.getVisibility());
         assertEquals(reserved,((FrameLayout.LayoutParams)content.getLayoutParams()).bottomMargin);
         assertEquals(7,scroll.getPaddingBottom());
-        shell.onUserScroll(50); shell.revealNavigation();
-        assertEquals(View.VISIBLE,tabs.getVisibility());
-        assertEquals(reserved,((FrameLayout.LayoutParams)content.getLayoutParams()).bottomMargin);
     }
     @Test public void shareFeedbackFillsTheSameShapeAndKeepsItsClickAction() {
         Context c=context(); int[] clicks={0}; Button button=MobileUi.button(c,"Share",()->clicks[0]++);
         MobileUi.browseFeedback(button,true);
         android.graphics.drawable.StateListDrawable states=(android.graphics.drawable.StateListDrawable)button.getBackground();
-        android.graphics.drawable.GradientDrawable normal=(android.graphics.drawable.GradientDrawable)states.getCurrent();
-        button.setPressed(true);
-        android.graphics.drawable.GradientDrawable pressed=(android.graphics.drawable.GradientDrawable)states.getCurrent();
-        assertEquals(normal.getCornerRadius(),pressed.getCornerRadius(),0f);
-        assertNotEquals(normal.getColor().getDefaultColor(),pressed.getColor().getDefaultColor());
-        button.performClick(); assertEquals(1,clicks[0]);
-        button.setPressed(false); button.setSelected(true);
-        normal=(android.graphics.drawable.GradientDrawable)states.getCurrent();
-        button.setPressed(true); pressed=(android.graphics.drawable.GradientDrawable)states.getCurrent();
-        assertEquals(normal.getCornerRadius(),pressed.getCornerRadius(),0f);
-        assertNotEquals(normal.getColor().getDefaultColor(),pressed.getColor().getDefaultColor());
+        org.robolectric.shadows.ShadowStateListDrawable shadow = org.robolectric.Shadows.shadowOf(states);
+        for (boolean selected : new boolean[]{false, true}) {
+            int[] resting = selected ? new int[]{android.R.attr.state_selected} : new int[]{};
+            int[] active = selected ? new int[]{android.R.attr.state_selected, android.R.attr.state_pressed}
+                    : new int[]{android.R.attr.state_pressed};
+            android.graphics.drawable.GradientDrawable normal =
+                    (android.graphics.drawable.GradientDrawable) shadow.getDrawableForState(resting);
+            android.graphics.drawable.GradientDrawable pressed =
+                    (android.graphics.drawable.GradientDrawable) shadow.getDrawableForState(active);
+            assertEquals(normal.getCornerRadius(), pressed.getCornerRadius(), 0f);
+            assertNotEquals(org.robolectric.Shadows.shadowOf(normal).getLastSetColor(),
+                    org.robolectric.Shadows.shadowOf(pressed).getLastSetColor());
+        }
+        button.performClick();
+        assertEquals(1, clicks[0]);
     }
     @Test public void subscriptionTextTracksSelectedSurface() {
         Context c=context(); Button button=MobileUi.button(c,"Subscribe",()->{});

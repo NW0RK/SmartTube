@@ -22,6 +22,10 @@ public class MediaServiceSearchTagProvider implements SearchTagsProvider {
         mContentService = service.getContentService();
     }
 
+    public void cancel() {
+        RxHelper.disposeActions(mTagsAction);
+    }
+
     @Override
     public void search(String query, ResultsCallback callback) {
         RxHelper.disposeActions(mTagsAction);

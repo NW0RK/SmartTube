@@ -6,6 +6,7 @@ import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
 import com.liskovsoft.mediaserviceinterfaces.ServiceManager;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaFormat;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
@@ -366,7 +367,7 @@ public class VideoLoaderController extends BasePlayerController {
     }
 
     private void openVideoInt(Video item) {
-        if (item == null) {
+        if (item == null || item.isExcluded()) {
             return;
         }
 
@@ -556,11 +557,11 @@ public class VideoLoaderController extends BasePlayerController {
             video.playlistId = current.playlistId;
             video.playlistIndex = Utils.getRandomIndex(current.playlistInfo.getCurrentIndex(), current.playlistInfo.getSize());
             MediaServiceManager.instance().loadMetadata(video, randomMetadata -> {
-                if (randomMetadata.getNextVideo() == null) {
-                    return;
-                }
+                if (current != getVideo() || randomMetadata == null || randomMetadata.getNextVideo() == null) return;
+                MediaItem shuffled = SimpleMediaItem.from(randomMetadata);
+                if (Video.isExcluded(shuffled, randomMetadata)) return;
 
-                current.nextMediaItem = SimpleMediaItem.from(randomMetadata);
+                current.nextMediaItem = shuffled;
                 current.isShuffled = true;
                 player.setNextTitle(Video.from(current.nextMediaItem));
             });

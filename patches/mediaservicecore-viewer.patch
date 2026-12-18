@@ -1,0 +1,317 @@
+diff --git a/mediaserviceinterfaces/src/main/java/com/liskovsoft/mediaserviceinterfaces/data/MediaItem.java b/mediaserviceinterfaces/src/main/java/com/liskovsoft/mediaserviceinterfaces/data/MediaItem.java
+index ed0ab24c..9c3af825 100644
+--- a/mediaserviceinterfaces/src/main/java/com/liskovsoft/mediaserviceinterfaces/data/MediaItem.java
++++ b/mediaserviceinterfaces/src/main/java/com/liskovsoft/mediaserviceinterfaces/data/MediaItem.java
+@@ -18,6 +18,8 @@ public interface MediaItem {
+     int getPercentWatched();
+     int getStartTimeSeconds();
+     String getAuthor();
++    default String getAuthorImageUrl() { return null; }
++    default boolean isPromoted() { return false; }
+     String getFeedbackToken();
+     String getFeedbackToken2();
+     FeedbackEndpoint getFeedbackEndpoint();
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/YouTubeHelper.java b/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/YouTubeHelper.java
+index 25e78727..bdab1adf 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/YouTubeHelper.java
++++ b/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/YouTubeHelper.java
+@@ -26,9 +26,6 @@ public final class YouTubeHelper {
+      * NOTE: Optimal thumbnail index is 3. Lower values cause black borders around images on Chromecast and Sony.
+      */
+     public static final int OPTIMAL_RES_THUMBNAIL_INDEX = 3;
+-    //private static final int SHORTS_LEN_MS = 61_000;
+-    private static final int SHORTS_LEN_MS = 90_000;
+-    private static final int SHORTS_LEN_MAX_MS = 3 * 60_000;
+     private static final String CHANNEL_KEY = "channel";
+     private static final String CHANNEL_ALT_KEY = "c";
+     private static final String HYPHEN_SIGN = "\u2010";
+@@ -123,55 +120,16 @@ public final class YouTubeHelper {
+                         return false;
+                     }
+ 
+-                    return (isHideShortsEnabled && isShorts(mediaItem)) || (isHideUpcomingEnabled && mediaItem.isUpcoming()) ||
++                    return (isHideShortsEnabled && mediaItem.isShorts()) || (isHideUpcomingEnabled && mediaItem.isUpcoming()) ||
+                             (isHideStreamsEnabled && mediaItem.isLive()) || (isHideMixesEnabled && isMix(mediaItem));
+                 });
+             }
+         }
+     }
+ 
+-    private static boolean isShorts(MediaItem mediaItem) {
+-        if (mediaItem == null) {
+-            return false;
+-        }
+-
+-        return mediaItem.isShorts() || isShorts(mediaItem, false);
+-    }
+-
++    // Duration, aspect ratio and hashtags don't identify a Shorts renderer.
+     public static boolean isShorts(MediaItem mediaItem, boolean isLegacyUiEnabled) {
+-        if (mediaItem == null || mediaItem.getTitle() == null) {
+-            return false;
+-        }
+-
+-        String title = mediaItem.getTitle().toLowerCase();
+-
+-        long lengthMs = mediaItem.getDurationMs();
+-
+-        // YT already able to mark shorts shorter than one minute (but not more than that)
+-        if (!isLegacyUiEnabled && lengthMs > 0 && lengthMs <= 60_000) {
+-            return false;
+-        }
+-
+-        boolean isShortsLength = lengthMs > 0 && lengthMs <= SHORTS_LEN_MS;
+-
+-        if (isShortsLength) {
+-            return true;
+-        }
+-
+-        boolean isShortsMaxLength = lengthMs > 0 && lengthMs <= SHORTS_LEN_MAX_MS && title.contains("#");
+-
+-        if (isShortsMaxLength) {
+-            return true;
+-        }
+-
+-        String imageUrl = mediaItem.getCardImageUrl();
+-        boolean isShortsUrl = imageUrl != null && (imageUrl.contains("-AG2CIACgA-") || imageUrl.contains("-oaymwEmCIAFEOAD8quKqQMa8AEB-AHOBYAC"));
+-
+-        if (isShortsUrl) {
+-            return true;
+-        }
+-
+-        return false;
++        return mediaItem != null && mediaItem.isShorts();
+     }
+ 
+     public static boolean isMix(MediaItem mediaItem) {
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt
+index ad4bafae..e63cba22 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt
+@@ -368,19 +368,12 @@ internal open class BrowseService2 {
+             RetrofitHelper.get(home, auth)
+         }
+ 
+-        var shortTab: MediaGroup? = null
+-
+         homeResult?.let { it.getTabs()?.drop(1)?.forEach { // skip first tab - Home (repeats Videos)
+-            if (it?.title?.contains("Shorts") == true) { // move Shorts tab lower
+-                shortTab = TabMediaGroup(it, channelOptions)
+-                return@forEach
+-            }
++            if (it?.getParams()?.startsWith("EgZzaG9ydHP") == true || it?.title.equals("Shorts", true)) return@forEach
+             val title = it?.getTitle()
+             if (title != null && result.firstOrNull { it.title == title } == null) // only unique rows
+                 result.add(TabMediaGroup(it, channelOptions)) } }
+ 
+-        shortTab?.let { result.add(it) } // move Shorts tab lower
+-
+         homeResult?.let { it.getNestedShelves()?.forEach {
+             val title = it?.getTitle()
+             if (it != null && result.firstOrNull { it.title == title } == null) // only unique rows
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/V2/TileItem.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/V2/TileItem.java
+index 22f6d35f..b07a1c1a 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/V2/TileItem.java
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/V2/TileItem.java
+@@ -41,6 +41,9 @@ public class TileItem {
+     })
+     private String mVideoId;
+ 
++    @JsonPath("$.onSelectCommand.reelWatchEndpoint.videoId")
++    private String mReelId;
++
+     @JsonPath("$.onSelectCommand.watchEndpoint.startTimeSeconds")
+     private int mStartTimeSeconds;
+ 
+@@ -162,7 +165,7 @@ public class TileItem {
+     }
+ 
+     public boolean isShorts() {
+-        return Helpers.equalsAny(BADGE_STYLE_SHORTS, getBadgeStyles()) || TILE_STYLE_SHORTS.equals(mStyle);
++        return mReelId != null || Helpers.equalsAny(BADGE_STYLE_SHORTS, getBadgeStyles()) || TILE_STYLE_SHORTS.equals(mStyle);
+     }
+ 
+     public String getFeedbackToken() {
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonHelper.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonHelper.kt
+index 01d79fdd..387953f8 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonHelper.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonHelper.kt
+@@ -123,7 +123,8 @@ internal fun VideoItem.getPlaylistId() = navigationEndpoint?.getPlaylistId()
+ internal fun VideoItem.getPlaylistIndex() = navigationEndpoint?.getIndex()
+ internal fun VideoItem.isLive(): Boolean = STATUS_STYLE_LIVE == getStatusStyle() || BADGE_STYLE_LIVE == getBadgeStyle()
+ internal fun VideoItem.isUpcoming() = BADGE_STYLE_UPCOMING == getBadgeStyle()
+-internal fun VideoItem.isShorts() = BADGE_STYLE_SHORTS == getBadgeStyle()
++internal fun VideoItem.isShorts() = navigationEndpoint?.reelWatchEndpoint != null ||
++    thumbnailOverlays?.any { it?.thumbnailOverlayTimeStatusRenderer?.style == BADGE_STYLE_SHORTS } == true
+ internal fun VideoItem.isMovie() = STATUS_STYLE_MOVIE == getStatusStyle() && getVideoId() == null
+ internal fun VideoItem.getFeedbackTokens() = menu?.getFeedbackTokens()
+ private fun VideoItem.getStatusStyle() = badges?.firstNotNullOfOrNull { it?.metadataBadgeRenderer?.style }
+@@ -215,7 +216,8 @@ internal fun TileItem.getRichTextTileText() = header?.richTextTileHeaderRenderer
+ internal fun TileItem.getContinuationToken() = onSelectCommand?.getContinuations()?.getContinuationToken()
+ internal fun TileItem.isUpcoming() = BADGE_STYLE_UPCOMING == getBadgeStyle()
+ internal fun TileItem.isMovie() = STATUS_STYLE_MOVIE == getStatusStyle() && getVideoId() == null // a movie has browseId instead of videoId
+-internal fun TileItem.isShorts() = BADGE_STYLE_SHORTS == getBadgeStyle() || TILE_STYLE_SHORTS == getTileStyle()
++internal fun TileItem.isShorts() = onSelectCommand?.reelWatchEndpoint != null ||
++    BADGE_STYLE_SHORTS == getBadgeStyle() || TILE_STYLE_SHORTS == getTileStyle()
+ internal fun TileItem.getQuery() = onSelectCommand?.getQuery()
+ private fun TileItem.Header.getBadgeStyle() = tileHeaderRenderer?.thumbnailOverlays?.firstNotNullOfOrNull { it?.thumbnailOverlayTimeStatusRenderer?.style }
+ private fun TileItem.Metadata.getStatusStyle() = tileMetadataRenderer?.lines?.firstNotNullOfOrNull { it?.lineRenderer?.items?.firstNotNullOfOrNull { it?.lineItemRenderer?.badge?.metadataBadgeRenderer?.style } }
+@@ -336,7 +338,21 @@ internal fun ItemWrapper.getPlaylistIndex() = getVideoItem()?.getPlaylistIndex()
+ internal fun ItemWrapper.isLive() = getVideoItem()?.isLive() ?: getMusicItem()?.isLive() ?: getTileItem()?.isLive() ?: getLockupItem()?.isLive() ?: false
+ internal fun ItemWrapper.isUpcoming() = getVideoItem()?.isUpcoming() ?: getMusicItem()?.isUpcoming() ?: getTileItem()?.isUpcoming() ?: false
+ internal fun ItemWrapper.isMovie() = getVideoItem()?.isMovie() ?: getTileItem()?.isMovie() ?: false
+-internal fun ItemWrapper.isShorts() = reelItemRenderer != null || shortsLockupViewModel != null || getVideoItem()?.isShorts() ?: getTileItem()?.isShorts() ?: false
++internal fun ItemWrapper.isShorts() = reelItemRenderer != null || shortsLockupViewModel != null ||
++    getVideoItem()?.isShorts() == true || getTileItem()?.isShorts() == true ||
++    lockupViewModel?.rendererContext?.commandContext?.onTap?.innertubeCommand?.reelWatchEndpoint != null ||
++    lockupViewModel?.getBadge()?.badgeStyle == "THUMBNAIL_OVERLAY_BADGE_STYLE_SHORTS"
++
++internal fun ItemWrapper.getAuthorThumbnail() = getVideoItem()?.channelThumbnail ?:
++    getVideoItem()?.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail ?:
++    lockupViewModel?.metadata?.lockupMetadataViewModel?.image?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image
++
++private fun String?.isAdBadge() = this == "BADGE_STYLE_TYPE_AD" || this == "BADGE_STYLE_TYPE_SPONSORED" ||
++    this == "BADGE_STYLE_TYPE_PROMOTED"
++
++internal fun ItemWrapper.isPromoted() = getVideoItem()?.badges?.any { it?.metadataBadgeRenderer?.style.isAdBadge() } == true ||
++    tileRenderer?.getStatusStyle().isAdBadge() || tileRenderer?.contentType == "TILE_CONTENT_TYPE_AD" ||
++    tileRenderer?.style == "TILE_STYLE_YTLR_AD" || lockupViewModel?.getBadge()?.badgeStyle == "THUMBNAIL_OVERLAY_BADGE_STYLE_AD"
+ internal fun ItemWrapper.getDescriptionText() = getTileItem()?.getRichTextTileText()
+ internal fun ItemWrapper.getContinuationToken() = getTileItem()?.getContinuationToken() ?: getContinuationItem()?.getContinuationToken()
+ internal fun ItemWrapper.getFeedbackToken() = getFeedbackTokens()?.getOrNull(0)
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonItems.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonItems.kt
+index 0dabb474..4985374e 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonItems.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/gen/CommonItems.kt
+@@ -325,6 +325,8 @@ internal data class TileMetadataRenderer(
+ }
+ 
+ internal data class VideoItem(
++    val channelThumbnail: ThumbnailItem? = null,
++    val channelThumbnailSupportedRenderers: ChannelThumbnails? = null,
+     val thumbnail: ThumbnailItem?,
+     val title: TextItem?,
+     val headline: TextItem?,
+@@ -343,6 +345,10 @@ internal data class VideoItem(
+     val navigationEndpoint: NavigationEndpointItem?,
+     val lengthText: TextItem?
+ ) {
++    data class ChannelThumbnails(val channelThumbnailWithLinkRenderer: Link?) {
++        data class Link(val thumbnail: ThumbnailItem?)
++    }
++
+     data class BadgeItem(
+         val liveBadge: LiveBadge?,
+         val upcomingEventBadge: UpcomingEventBadge?,
+@@ -527,8 +533,17 @@ internal data class LockupItem(
+         data class LockupMetadataViewModel(
+             val title: TextItem?, // title
+             val metadata: NestedMetadataItem?, // subtitle, channelId
+-            val menuButton: MenuButton?
++            val menuButton: MenuButton?,
++            val image: Image? = null
+         ) {
++            data class Image(val decoratedAvatarViewModel: Avatar?) {
++                data class Avatar(val avatar: Content?) {
++                    data class Content(val avatarViewModel: Model?) {
++                        data class Model(val image: ThumbnailItem?)
++                    }
++                }
++            }
++
+             data class NestedMetadataItem(
+                 val contentMetadataViewModel: ContentMetadataViewModel?
+             ) {
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/BaseMediaGroup.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/BaseMediaGroup.kt
+index 512804f3..c64e8a49 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/BaseMediaGroup.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediagroup/BaseMediaGroup.kt
+@@ -1,6 +1,5 @@
+ package com.liskovsoft.youtubeapi.common.models.impl.mediagroup
+ 
+-import com.liskovsoft.googlecommon.common.helpers.YouTubeHelper
+ import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup
+ import com.liskovsoft.mediaserviceinterfaces.data.MediaItem
+ import com.liskovsoft.youtubeapi.browse.v2.BrowseApiHelper
+@@ -15,12 +14,6 @@ internal abstract class BaseMediaGroup(private val options: MediaGroupOptions):
+         (options.removeUpcoming && it.isUpcoming()) ||
+         (options.removeWatched && (it.getPercentWatched() ?: 0) > 80 && !it.isLive())
+     }
+-    // TODO: remove the filter when yt will able to mark shorts longer than one minute
+-    private val legacyFilter: ((WrapperMediaItem) -> Boolean) = {
+-        options.removeShorts
+-                && (options.groupType == MediaGroup.TYPE_HISTORY || options.groupType == MediaGroup.TYPE_HOME)
+-                && YouTubeHelper.isShorts(it, options.enableLegacyUI)
+-    }
+     private var _titleItem: String? = null
+         get() = field ?: titleItem
+     private var _mediaItemList: List<MediaItem?>? = null
+@@ -34,7 +27,6 @@ internal abstract class BaseMediaGroup(private val options: MediaGroupOptions):
+         ?.mapIndexedNotNull { index, it -> it
+             ?.let { if (filter.invoke(it)) null else it }
+             ?.let { WrapperMediaItem(it).apply { playlistIndex = index } }
+-            ?.let { if (legacyFilter.invoke(it)) null else it }
+         }?.let {
+             // Move Watch Later to the top
+             if (options.groupType != MediaGroup.TYPE_USER_PLAYLISTS)
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediaitem/MediaItemImpl.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediaitem/MediaItemImpl.kt
+index b7d15399..cc176638 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediaitem/MediaItemImpl.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediaitem/MediaItemImpl.kt
+@@ -39,6 +39,8 @@ internal class WrapperMediaItem(private val itemWrapper: ItemWrapper): BaseMedia
+     override val isLiveItem by lazy { itemWrapper.isLive() }
+     override val isUpcomingItem by lazy { itemWrapper.isUpcoming() }
+     override val isShortsItem by lazy { itemWrapper.isShorts() }
++    override fun isPromoted(): Boolean = itemWrapper.isPromoted()
++    override fun getAuthorImageUrl(): String? = itemWrapper.getAuthorThumbnail()?.getOptimalResThumbnailUrl()
+     override val isMovieItem by lazy { itemWrapper.isMovie() }
+     override val feedbackTokenItem by lazy { itemWrapper.getFeedbackToken() }
+     override val feedbackTokenItem2 by lazy { itemWrapper.getFeedbackToken2() }
+@@ -63,6 +65,7 @@ internal class WrapperMediaItem(private val itemWrapper: ItemWrapper): BaseMedia
+ 
+ internal class NextMediaItem(private val nextVideoItem: NextVideoItem): BaseMediaItem() {
+     override val videoIdItem by lazy { nextVideoItem.getVideoId() }
++    override val isShortsItem by lazy { nextVideoItem.endpoint?.reelWatchEndpoint != null }
+     override val channelIdItem: String? = null
+     override val titleItem by lazy { nextVideoItem.getTitle() }
+     override val secondTitleItem by lazy { YouTubeHelper.createInfo(nextVideoItem.getAuthor()) }
+@@ -75,6 +78,7 @@ internal class NextMediaItem(private val nextVideoItem: NextVideoItem): BaseMedi
+ 
+ internal class ShuffleMediaItem(private val navigationEndpointItem: NavigationEndpointItem): BaseMediaItem() {
+     override val videoIdItem by lazy { navigationEndpointItem.getVideoId() }
++    override val isShortsItem by lazy { navigationEndpointItem.reelWatchEndpoint != null }
+     override val channelIdItem: String? = null
+     override val titleItem by lazy { navigationEndpointItem.getTitle() }
+     override val playlistIdItem by lazy { navigationEndpointItem.getPlaylistId() }
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/next/v2/gen/WatchNextHelper.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/next/v2/gen/WatchNextHelper.kt
+index 19ee7f8c..726c83c4 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/next/v2/gen/WatchNextHelper.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/next/v2/gen/WatchNextHelper.kt
+@@ -140,7 +140,7 @@ internal fun PlaylistVideoListRenderer.getContinuationToken() = continuations?.f
+ 
+ ////////
+ 
+-internal fun NextVideoItem.getVideoId() = endpoint?.watchEndpoint?.videoId
++internal fun NextVideoItem.getVideoId() = endpoint?.getVideoId()
+ internal fun NextVideoItem.getTitle() = item?.previewButtonRenderer?.title?.getText()
+ internal fun NextVideoItem.getAuthor() = item?.previewButtonRenderer?.byline?.getText()
+ internal fun NextVideoItem.getThumbnails() = item?.previewButtonRenderer?.thumbnail
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/next/v2/gen/WatchNextItems.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/next/v2/gen/WatchNextItems.kt
+index a8b02441..ff9f5569 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/next/v2/gen/WatchNextItems.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/next/v2/gen/WatchNextItems.kt
+@@ -8,13 +8,11 @@ import com.liskovsoft.youtubeapi.common.models.gen.*
+ 
+ internal data class NextVideoItem(
+     val item: Item?,
+-    val endpoint: Endpoint?
++    val endpoint: NavigationEndpointItem?
+ ) {
+     data class Item(val previewButtonRenderer: PreviewButtonRenderer?) {
+         data class PreviewButtonRenderer(val thumbnail: ThumbnailItem?, val title: TextItem?, val byline: TextItem?)
+     }
+-
+-    data class Endpoint(val watchEndpoint: WatchEndpointItem?)
+ }
+ 
+ internal data class ShelfRenderer(

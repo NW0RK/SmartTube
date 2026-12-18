@@ -1,0 +1,84 @@
+name: NikoTube stable APK
+on:
+  push:
+    branches:
+      - codex/nikotube-redesign-release
+permissions:
+  contents: read
+concurrency:
+  group: nikotube-stable-apk
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.repository == 'NW0RK/SmartTube' && github.ref == 'refs/heads/codex/nikotube-redesign-release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - name: Check out isolated dependencies at the committed gitlinks
+        run: |
+          set -euo pipefail
+          for name in SharedModules MediaServiceCore; do
+            revision=$(git rev-parse "HEAD:$name")
+            git init -q "build/$name"
+            git -C "build/$name" fetch --depth=1 "https://github.com/yuliskov/$name.git" "$revision"
+            git -C "build/$name" checkout -q --detach "$revision"
+          done
+          chmod +x gradlew
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654
+        with:
+          distribution: temurin
+          java-version: '11'
+          cache: gradle
+      - name: Test and build stable with Java 11
+        run: |
+          ./gradlew --no-daemon --max-workers=3 \
+            -PsharedModulesRoot=build/SharedModules -PmediaServiceCoreRoot=build/MediaServiceCore \
+            :smarttubetv:testStstableDebugUnitTest :smarttubetv:assembleStstableRelease \
+            -x :smarttubetv:lintVitalStstableRelease
+      - name: Run full release lint with the JDK required by WorkManager lint
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          ./gradlew --no-daemon --max-workers=3 \
+            -PsharedModulesRoot=build/SharedModules -PmediaServiceCoreRoot=build/MediaServiceCore \
+            :smarttubetv:lintStstableRelease
+      - name: Sign and verify the stable universal APK
+        env:
+          SIGNING_KEY: ${{ secrets.NIKOTUBE_SIGNING_KEY }}
+          STORE_PASSWORD: ${{ secrets.NIKOTUBE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.NIKOTUBE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.NIKOTUBE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d -name '*.[0-9].[0-9]' | sort -V | tail -1)
+          apk=NikoTube_stable_32.78_universal.apk
+          unsigned="smarttubetv/build/outputs/apk/ststable/release/$apk"
+          package=$("$tools/aapt" dump badging "$unsigned")
+          grep -Fq "package: name='org.smarttube.stable' versionCode='2468' versionName='32.78'" <<< "$package"
+          key=$(mktemp "$RUNNER_TEMP/nikotube.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 --decode > "$key"
+          mkdir signed
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "signed/$apk" "$unsigned"
+          cert=$("$tools/apksigner" verify --verbose --print-certs "signed/$apk")
+          grep -Fx "Signer #1 certificate SHA-256 digest: edd54206ec6877d12ec8b23ef5c075d9fea973e54beeaf158674c49945096c6b" <<< "$cert"
+          cd signed
+          sha256sum "$apk" | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: NikoTube-32.78-stable
+          path: |
+            signed/NikoTube_stable_32.78_universal.apk
+            signed/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0

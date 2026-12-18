@@ -24,4 +24,35 @@
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowIsFloating">false</item>
     </style>
+    <string name="mobile_minimize">Minimize video</string>
+    <string name="mobile_mini_expand">Expand video</string>
+    <string name="mobile_mini_resize">Resize mini-player</string>
+    <string name="mobile_mini_hide">Hide mini-player</string>
+    <string name="mobile_mini_restore">Show mini-player</string>
+    <string name="mobile_mini_close">Close video</string>
+    <string name="mobile_mini_pause">Pause</string>
+    <string name="mobile_mini_play">Play</string>
+    <string name="mobile_speed_hold">2× speed</string>
+    <string name="mobile_zoom_original">Original</string>
+    <string name="mobile_zoom_level">%1$.1f×</string>
+    <string name="mobile_player_controls">Show or hide playback controls</string>
+    <string name="mobile_precise_seek">Fine · %1$s</string>
+    <string name="mobile_seek_position">Video position</string>
+    <item name="mobile_mini_resize" type="id"/>
+    <item name="mobile_mini_hide" type="id"/>
+    <item name="mobile_mini_card" type="id"/>
+    <item name="mobile_mini_handle" type="id"/>
+    <item name="mobile_mini_close" type="id"/>
+    <item name="mobile_mini_play" type="id"/>
+    <string name="mobile_live_chat">Live chat</string>
+    <string name="mobile_watch_more">more</string>
+    <string name="mobile_watch_options">Playback settings</string>
+    <string name="mobile_watch_previous">Previous video</string>
+    <string name="mobile_watch_next">Next video</string>
+    <string name="mobile_watch_share">Share</string>
+    <string name="mobile_watch_save">Save</string>
+    <string name="mobile_watch_dislike">Dislike</string>
+    <string name="mobile_watch_cc_on">Turn captions on</string>
+    <string name="mobile_watch_cc_off">Turn captions off</string>
+    <string name="mobile_watch_buffering">Buffering video</string>
 </resources>

@@ -17,11 +17,14 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.CommentsRece
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.AbstractCommentsReceiver;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.views.PersistentPlaybackView;
 import io.reactivex.disposables.Disposable;
 
 public class CommentsController extends BasePlayerController {
     private static final String TAG = CommentsController.class.getSimpleName();
-    private Disposable mCommentsAction;
+    private Disposable mCommentsAction, mPreviewAction;
+    private CommentGroup mFirstPage;
     private String mLiveChatKey;
     private String mCommentsKey;
     private String mTitle;
@@ -36,14 +39,52 @@ public class CommentsController extends BasePlayerController {
         onMetadata(metadata);
     }
 
+    @Override public void onNewVideo(Video item) {
+        disposeActions();
+        mFirstPage = null;
+        mCommentsKey = null;
+        mLiveChatKey = null;
+        if (getPlayer() instanceof PersistentPlaybackView)
+            ((PersistentPlaybackView) getPlayer()).setCommentPreview(null, false);
+    }
+
+    @Override public void onViewResumed() {
+        loadPreview();
+    }
+
+    private void loadPreview() {
+        if (!(getPlayer() instanceof PersistentPlaybackView)) return;
+        PersistentPlaybackView view = (PersistentPlaybackView) getPlayer();
+        if (mLiveChatKey != null || mCommentsKey == null) {
+            view.setCommentPreview(null, mLiveChatKey != null);
+            return;
+        }
+        if (mFirstPage != null || !view.isPlaybackUiVisible() || RxHelper.isAnyActionRunning(mPreviewAction, mCommentsAction)) return;
+        String key = mCommentsKey;
+        mPreviewAction = getCommentsService().getCommentsObserve(key).take(1).subscribe(group -> {
+            if (!key.equals(mCommentsKey) || getPlayer() != view || group.getComments() == null) return;
+            mFirstPage = group;
+            for (CommentItem comment : group.getComments()) {
+                if (comment != null && !comment.isEmpty() && comment.getMessage() != null) {
+                    view.setCommentPreview(comment, false);
+                    break;
+                }
+            }
+        }, error -> Log.d(TAG, "Comment preview unavailable"));
+    }
+
     @Override
     public void onMetadata(MediaItemMetadata metadata) {
+        String previous = mCommentsKey;
         mLiveChatKey = metadata != null && metadata.getLiveChatKey() != null ? metadata.getLiveChatKey() : null;
         mCommentsKey = metadata != null && metadata.getCommentsKey() != null ? metadata.getCommentsKey() : null;
         mTitle = metadata != null ? metadata.getTitle() : null;
-        if (mBackup != null && !Helpers.equals(mBackup.first, mCommentsKey)) {
-            mBackup = null;
+        if (!Helpers.equals(previous, mCommentsKey)) {
+            RxHelper.disposeActions(mPreviewAction);
+            mFirstPage = null;
         }
+        if (mBackup != null && !Helpers.equals(mBackup.first, mCommentsKey)) mBackup = null;
+        loadPreview();
     }
 
     private void openCommentsDialog() {
@@ -80,7 +121,8 @@ public class CommentsController extends BasePlayerController {
                     return;
                 }
 
-                loadComments(this, mCommentsKey);
+                if (mFirstPage != null) addCommentGroup(mFirstPage);
+                else loadComments(this, mCommentsKey);
             }
 
             @Override
@@ -142,6 +184,7 @@ public class CommentsController extends BasePlayerController {
     @Override
     public void onEngineReleased() {
         disposeActions();
+        mFirstPage = null;
         mBackup = null;
     }
 
@@ -151,7 +194,7 @@ public class CommentsController extends BasePlayerController {
     }
 
     private void disposeActions() {
-        RxHelper.disposeActions(mCommentsAction);
+        RxHelper.disposeActions(mCommentsAction, mPreviewAction);
     }
 
     private void loadComments(CommentsReceiver receiver, String commentsKey) {

@@ -28,6 +28,12 @@ public class MobileVideoInteractionsTest {
         Button like, share;
         int panelWidth;
         int videoBottom;
+        private Video current;
+        @Override public Video getVideo() { return current; }
+        @Override public void setVideo(Video video) {
+            current = video;
+            super.setVideo(video);
+        }
         @Override public View onCreateView(LayoutInflater inflater, ViewGroup parent, Bundle state) {
             surface = new com.google.android.exoplayer2.ui.PlayerView(requireContext());
             ReflectionHelpers.setField(this, "overlay", new com.github.vkay94.dtpv.youtube.YouTubeOverlay(requireContext(), null));
@@ -57,6 +63,7 @@ public class MobileVideoInteractionsTest {
                 Robolectric.buildActivity(FragmentActivity.class).setup();
         host.get().setTheme(R.style.MobileTheme);
         host.get().getSupportFragmentManager().beginTransaction().add(android.R.id.content, player).commitNow();
+        player.mPlaybackPresenter.setView(player);
         player.getView().measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY));
         player.getView().layout(0, 0, 360, 100);

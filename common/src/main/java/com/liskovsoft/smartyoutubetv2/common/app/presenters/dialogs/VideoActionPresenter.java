@@ -51,8 +51,13 @@ public class VideoActionPresenter extends BasePresenter<Void> {
         LoadingManager.showLoading(getContext(), true);
         ChannelUploadsPresenter.instance(getContext()).obtainGroup(item, mediaGroup -> {
             LoadingManager.showLoading(getContext(), false);
-            if (!mediaGroup.isEmpty()) {
-                PlaybackPresenter.instance(getContext()).openVideo(Video.from(mediaGroup.getMediaItems().get(0)));
+            if (!mediaGroup.isEmpty() && mediaGroup.getType() != com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.TYPE_SHORTS) {
+                for (com.liskovsoft.mediaserviceinterfaces.data.MediaItem mediaItem : mediaGroup.getMediaItems()) {
+                    if (!Video.isExcluded(mediaItem)) {
+                        PlaybackPresenter.instance(getContext()).openVideo(Video.from(mediaItem));
+                        break;
+                    }
+                }
             }
         },
         e -> LoadingManager.showLoading(getContext(), false),

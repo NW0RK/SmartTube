@@ -39,11 +39,22 @@ public class IntentExtractor {
     private static final Pattern timePattern = Pattern.compile("(\\d+)([A-Za-z]{0,2})");
     private static final Pattern voiceQueryPattern = Pattern.compile(":\\{\"query\":\"([^\"]*)\"");
 
+    private static final Pattern SHORT_LINK = Pattern.compile(
+            "(?i)\\bhttps?://(?:www\\.|m\\.)?youtube\\.com/shorts/([\\w-]{11})(?=[/?#\\s]|$)");
+
+    public static String extractShortsId(Intent intent) {
+        if (isEmptyIntent(intent)) return null;
+        Matcher match = SHORT_LINK.matcher(extractUri(intent).toString());
+        return match.find() ? match.group(1) : null;
+    }
+
     public static String extractVideoId(Intent intent) {
         if (isEmptyIntent(intent)) {
             return null;
         }
 
+        String shortId = extractShortsId(intent);
+        if (shortId != null) return shortId;
         Uri uri = extractUri(intent);
 
         if (extractVoiceQuery(uri) != null) {
@@ -166,7 +177,7 @@ public class IntentExtractor {
 
         UrlQueryString parser = UrlQueryStringFactory.parse(extractUri(intent));
 
-        return parser.get(PLAYLIST_KEY);
+        return extractShortsId(intent) == null ? parser.get(PLAYLIST_KEY) : null;
     }
 
     private static boolean isValid(String videoId) {

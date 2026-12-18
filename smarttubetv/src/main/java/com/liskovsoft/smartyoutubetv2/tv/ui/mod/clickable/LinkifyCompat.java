@@ -92,8 +92,7 @@ public final class LinkifyCompat {
 
     /** @hide */
     @RestrictTo(LIBRARY_GROUP_PREFIX)
-    @IntDef(flag = true, value = { Linkify.WEB_URLS, Linkify.EMAIL_ADDRESSES, Linkify.PHONE_NUMBERS,
-            Linkify.MAP_ADDRESSES, Linkify.ALL })
+    @IntDef(flag = true, value = { WEB_URLS, EMAIL_ADDRESSES, PHONE_NUMBERS, MAP_ADDRESSES, TIME_CODES, ALL })
     @Retention(RetentionPolicy.SOURCE)
     public @interface LinkifyMask {}
 

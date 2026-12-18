@@ -49,8 +49,10 @@ public class Playlist {
      * Used to sync list with remotely added items
      */
     public void addAll(List<Video> videos) {
-        mPlaylist.removeAll(videos);
-        mPlaylist.addAll(videos);
+        List<Video> available = new ArrayList<>(videos);
+        available.removeIf(item -> item == null || item.isExcluded());
+        mPlaylist.removeAll(available);
+        mPlaylist.addAll(available);
     }
 
     /**
@@ -187,8 +189,10 @@ public class Playlist {
      * @return The next video in the playlist.
      */
     public Video getNext() {
-        if (mCurrentIndex >= 0 && (mCurrentIndex + 1) < mPlaylist.size()) {
-            return mPlaylist.get(mCurrentIndex + 1);
+        if (mCurrentIndex >= 0) {
+            for (int i = mCurrentIndex + 1; i < mPlaylist.size(); i++) {
+                if (!mPlaylist.get(i).isExcluded()) return mPlaylist.get(i);
+            }
         }
 
         return null;
@@ -201,8 +205,8 @@ public class Playlist {
      * @return The previous video in the playlist.
      */
     public Video getPrevious() {
-        if ((mCurrentIndex - 1) >= 0) {
-            return mPlaylist.get(mCurrentIndex - 1);
+        for (int i = mCurrentIndex - 1; i >= 0; i--) {
+            if (!mPlaylist.get(i).isExcluded()) return mPlaylist.get(i);
         }
 
         return null;

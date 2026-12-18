@@ -5,6 +5,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment;
+import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
 import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.function.Consumer;
@@ -70,6 +71,9 @@ abstract class MobileSessionUi implements PersistentPlaybackView {
     @Override public void showProgressBar(boolean show) { remember("progress", v -> v.showProgressBar(show)); }
     @Override public void setSeekBarSegments(List<SeekBarSegment> value) { remember("segments", v -> v.setSeekBarSegments(value)); }
     @Override public void updateEndingTime() { if (ui() != null) ui().updateEndingTime(); }
+    @Override public void setCommentPreview(CommentItem item, boolean live) {
+        remember("comment", v -> v.setCommentPreview(item, live));
+    }
     @Override public void setChatReceiver(ChatReceiver value) { remember("chat", v -> v.setChatReceiver(value)); }
     @Override public void showBackground(String value) { remember("background", v -> v.showBackground(value)); }
     @Override public void showBackgroundColor(int value) { remember("backgroundColor", v -> v.showBackgroundColor(value)); }

@@ -36,6 +36,7 @@ public class VideoGroup {
     private String mTitle;
     private List<Video> mVideos;
     private MediaGroup mMediaGroup;
+    private final java.util.Set<String> consumedPages = new java.util.HashSet<>();
     private BrowseSection mSection;
     private int mPosition = -1;
     private int mAction = ACTION_APPEND;
@@ -76,6 +77,8 @@ public class VideoGroup {
 
     public static VideoGroup from(List<Video> items, BrowseSection section, int groupPosition) {
         VideoGroup videoGroup = new VideoGroup();
+        items = new ArrayList<>(items);
+        items.removeIf(video -> video == null || video.isExcluded());
         // Getting topmost element. Could help when syncing multi rows fragments.
         Video topItem = findTopmostItemWithGroup(items);
         if (topItem != null && topItem.getGroup() != null) {
@@ -108,7 +111,7 @@ public class VideoGroup {
         //videoGroup.mId = !TextUtils.isEmpty(videoGroup.mTitle) ? videoGroup.mTitle.hashCode() : videoGroup.hashCode();
         videoGroup.mId = videoGroup.hashCode();
 
-        if (mediaGroup == null) {
+        if (mediaGroup == null || videoGroup.getType() == MediaGroup.TYPE_SHORTS) {
             return videoGroup;
         }
 
@@ -129,7 +132,7 @@ public class VideoGroup {
     public static VideoGroup from(VideoGroup baseGroup, MediaGroup mediaGroup) {
         baseGroup.mMediaGroup = mediaGroup;
 
-        if (mediaGroup == null) {
+        if (mediaGroup == null || mediaGroup.getType() == MediaGroup.TYPE_SHORTS) {
             return baseGroup;
         }
 
@@ -226,7 +229,7 @@ public class VideoGroup {
             return false;
         }
 
-        for (int i = 0; i < Math.min(8, mVideos.size()); i++) {
+        for (int i = 0; i < mVideos.size(); i++) {
              if (!mVideos.get(i).isShorts)
                  return false;
         }
@@ -275,7 +278,17 @@ public class VideoGroup {
     }
 
     public String getNextPageKey() {
-        return getMediaGroup() != null ? getMediaGroup().getNextPageKey() : null;
+        if (mMediaGroup == null || getType() == MediaGroup.TYPE_SHORTS) return null;
+        String key = mMediaGroup.getNextPageKey();
+        return key == null || key.isEmpty() || consumedPages.contains(key) ? null : key;
+    }
+
+    boolean claimPage(String key) {
+        return key != null && consumedPages.add(key);
+    }
+
+    void retryPage(String key) {
+        consumedPages.remove(key);
     }
 
     /**
@@ -454,7 +467,8 @@ public class VideoGroup {
     }
 
     public void add(int idx, Video video) {
-        if (video == null || video.isEmpty() || isChannelBlocked(video) || isWatchedSuggestion(video)) {
+        if (video == null || video.isExcluded() || getType() == MediaGroup.TYPE_SHORTS
+                || video.isEmpty() || isChannelBlocked(video) || isWatchedSuggestion(video)) {
             return;
         }
 

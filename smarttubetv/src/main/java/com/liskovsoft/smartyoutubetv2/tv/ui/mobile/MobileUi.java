@@ -37,7 +37,7 @@ final class MobileUi {
     }
 
     // Whole-shape feedback: no expanding circular wave on rectangular or pill buttons.
-    private static StateListDrawable shapeStates(Context c, int normal, int selected,
+    static StateListDrawable shapeStates(Context c, int normal, int selected,
             boolean selectable, int radius) {
         StateListDrawable states = new StateListDrawable();
         for (int state : new int[]{android.R.attr.state_pressed, android.R.attr.state_focused,
@@ -135,6 +135,13 @@ final class MobileUi {
         return c.getColor(R.color.mobile_accent);
     }
 
+    static String clock(long ms) {
+        long s = Math.max(0, ms) / 1000;
+        return s >= 3600
+                ? String.format(java.util.Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                : String.format(java.util.Locale.US, "%d:%02d", s / 60, s % 60);
+    }
+
     static int dp(Context c, float n) {
         return Math.round(n * c.getResources().getDisplayMetrics().density);
     }
@@ -197,16 +204,18 @@ final class MobileUi {
         if (icon == R.drawable.icon_home) icon = R.drawable.mobile_home;
         else if (icon == R.drawable.icon_subscriptions) icon = R.drawable.mobile_subscriptions;
         else if (icon == R.drawable.ic_user) icon = R.drawable.mobile_account;
-        Button button = button(c, "", action);
+        Button button = button(c, label, action);
         button.setContentDescription(label);
         button.setTag(R.id.mobile_navigation_icon, icon);
         button.setBackgroundColor(Color.TRANSPARENT);
         button.setPadding(0, dp(c, 4), 0, dp(c, 4));
-        button.setTextSize(11);
+        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                c.getResources().getDimension(R.dimen.mobile_nav_label_size));
         button.setGravity(Gravity.CENTER);
         button.setIncludeFontPadding(false);
-        button.setCompoundDrawablePadding(dp(c, 4));
+        button.setCompoundDrawablePadding(dp(c, 3));
         button.setMaxLines(2);
+        button.setEllipsize(android.text.TextUtils.TruncateAt.END);
         android.graphics.drawable.Drawable drawable = c.getDrawable(icon).mutate();
         drawable.setTint(Color.WHITE);
         drawable.setBounds(0, 0, dp(c, 24), dp(c, 24));
@@ -240,7 +249,7 @@ final class MobileUi {
         Context c = button.getContext();
         button.setBackgroundTintList(null);
         button.setBackground(shapeStates(c, c.getColor(R.color.mobile_text_primary),
-                c.getColor(R.color.mobile_surface), true, 12));
+                c.getColor(R.color.mobile_surface), true, 32));
         button.setElevation(0);
         button.setTextColor(new ColorStateList(new int[][]{new int[]{android.R.attr.state_selected}, new int[]{}},
             new int[]{c.getColor(R.color.mobile_text_primary), c.getColor(R.color.mobile_text_inverse)}));
@@ -262,7 +271,8 @@ final class MobileUi {
         name.setTypeface(null, android.graphics.Typeface.BOLD);
         name.setMaxLines(2);
         row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        if (!(c instanceof MobilePlaybackActivity)) {
+        if (!(c instanceof MobilePlaybackActivity) && !(c instanceof MobileChannelActivity)
+                && !(c instanceof MobileUploadsActivity) && !(c instanceof MobileBrowseActivity)) {
             android.widget.ImageButton player = iconButton(c, android.R.drawable.ic_media_play,
                     "Return to player", () -> c.startActivity(new android.content.Intent(c, MobilePlaybackActivity.class)
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)));
@@ -290,7 +300,7 @@ final class MobileUi {
     }
 
     static void addButton(LinearLayout row, Button button) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(row.getContext(), 48));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
         p.setMargins(
                 dp(row.getContext(), 4),
                 dp(row.getContext(), 4),
@@ -321,14 +331,8 @@ final class MobileUi {
     static void navigationIcon(Button button, android.graphics.drawable.Drawable drawable) {
         int size = dp(button.getContext(), 24);
         drawable.setBounds(0, 0, size, size);
-        android.graphics.drawable.LayerDrawable centered = new android.graphics.drawable.LayerDrawable(
-                new android.graphics.drawable.Drawable[]{drawable});
-        centered.setLayerSize(0, size, size);
-        centered.setLayerGravity(0, Gravity.CENTER);
-        button.setForeground(centered);
-        button.setCompoundDrawables(null, null, null, null);
-        button.setText("");
-        button.setPadding(0, 0, 0, 0);
+        button.setCompoundDrawables(null, drawable, null, null);
+        button.setPadding(0, dp(button.getContext(), 5), 0, dp(button.getContext(), 5));
     }
 
     static void addSeparator(LinearLayout row) {
@@ -382,6 +386,29 @@ final class MobileUi {
         return row;
     }
 
+    static LinearLayout collectionHeading(Context c, CharSequence title, int actionName, Runnable select) {
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPaddingRelative(0, dp(c, 4), dp(c, 12), dp(c, 4));
+        TextView text = text(c, title, 18);
+        text.setMinHeight(dp(c, 48));
+        text.setTypeface(null, android.graphics.Typeface.BOLD);
+        text.setGravity(Gravity.CENTER_VERTICAL);
+        text.setOnClickListener(v -> select.run());
+        pillTouchFeedback(text);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(text, true);
+        row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+        Button open = button(c, c.getString(actionName), select);
+        open.setTextSize(13);
+        open.setContentDescription(c.getString(actionName) + ", " + title);
+        open.setPadding(dp(c, 12), dp(c, 4), dp(c, 12), dp(c, 4));
+        open.setBackground(new android.graphics.drawable.InsetDrawable(
+                shapeStates(c, c.getColor(R.color.mobile_surface_raised), 0, false, 28),
+                0, dp(c, 6), 0, dp(c, 6)));
+        row.addView(open, new LinearLayout.LayoutParams(-2, -2));
+        return row;
+    }
+
     static void menuDivider(LinearLayout parent) {
         Context c = parent.getContext();
         View divider = new View(c);
@@ -410,8 +437,11 @@ final class MobileUi {
     }
 
     static void addNavigation(LinearLayout row, Button button) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
-        params.setMargins(dp(row.getContext(), 4), 0, dp(row.getContext(), 4), 0);
+        boolean longLabel = Integer.valueOf(R.drawable.mobile_subscriptions)
+                .equals(button.getTag(R.id.mobile_navigation_icon));
+        android.content.res.Configuration config = row.getResources().getConfiguration();
+        float weight = longLabel && (config.screenWidthDp < 360 || config.fontScale >= 1.4f) ? 1.8f : 1f;
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, weight);
         row.addView(button, params);
     }
 

@@ -7,7 +7,6 @@ import android.app.Application;
 import android.app.Service;
 import android.content.ComponentName;
 import android.content.Context;
-import android.content.ContextWrapper;
 import android.content.Intent;
 import android.os.PowerManager;
 
@@ -23,20 +22,33 @@ import org.robolectric.shadows.ShadowPowerManager;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = Application.class)
 public class MobilePlaybackServiceTest {
-    @Test
-    public void rejectedLateServiceStartDoesNotCrashPlayback() {
-        Context backgroundContext = new ContextWrapper(RuntimeEnvironment.getApplication()) {
-            @Override
-            public Context getApplicationContext() {
-                return this;
-            }
+    public static class BackgroundService extends MobilePlaybackService {
+        @Override public ComponentName startForegroundService(Intent intent) {
+            throw new IllegalStateException("Foreground service start rejected");
+        }
+    }
 
-            @Override
-            public ComponentName startForegroundService(Intent intent) {
-                throw new IllegalStateException("Foreground service start rejected");
-            }
-        };
-        assertFalse(MobilePlaybackService.start(backgroundContext, null));
+    @Test public void rejectedLateServiceStartDoesNotCrashPlayback() {
+        ServiceController<BackgroundService> controller = Robolectric.buildService(BackgroundService.class).create();
+        try {
+            controller.get().updateProtection(true, null);
+            assertFalse(ShadowPowerManager.getLatestWakeLock().isHeld());
+            assertNull(shadowOf(controller.get()).getLastForegroundNotification());
+        } finally {
+            controller.destroy();
+        }
+    }
+
+    @Test public void staleCommandDoesNotStartEmptyEngine() {
+        ServiceController<MobilePlaybackService> controller = Robolectric.buildService(MobilePlaybackService.class).create();
+        try {
+            assertEquals(Service.START_NOT_STICKY,
+                    controller.get().onStartCommand(new Intent().setAction("play"), 0, 1));
+            assertFalse(MobilePlaybackService.hasSession());
+            assertFalse(ShadowPowerManager.getLatestWakeLock().isHeld());
+        } finally {
+            controller.destroy();
+        }
     }
 
     @Test
@@ -45,8 +57,7 @@ public class MobilePlaybackServiceTest {
                 Robolectric.buildService(MobilePlaybackService.class).create();
         MobilePlaybackService service = controller.get();
         try {
-            assertEquals(Service.START_NOT_STICKY,
-                    service.onStartCommand(new Intent(), 0, 1));
+            service.updateProtection(true, null);
             PowerManager.WakeLock lock = ShadowPowerManager.getLatestWakeLock();
             assertTrue(lock.isHeld());
             assertNotNull(shadowOf(service).getLastForegroundNotification());
@@ -54,10 +65,14 @@ public class MobilePlaybackServiceTest {
                     .getSystemService(PowerManager.class);
             shadowOf(power).setIsInteractive(false);
             assertTrue(lock.isHeld());
-            service.onStartCommand(new Intent(), 0, 2);
-            controller.destroy();
+            service.updateProtection(false, null);
+            assertFalse(lock.isHeld());
+            service.updateProtection(true, null);
+            assertTrue(lock.isHeld());
+            service.stopPlayback();
             assertFalse(lock.isHeld());
         } finally {
+            controller.destroy();
             shadowOf(RuntimeEnvironment.getApplication().getSystemService(PowerManager.class))
                     .setIsInteractive(true);
         }

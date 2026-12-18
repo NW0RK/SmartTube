@@ -27,6 +27,9 @@ public final class SimpleMediaItem implements MediaItem {
     private boolean mIsLive;
     private boolean mIsUpcoming;
     private boolean mIsMovie;
+    private boolean mIsShorts;
+    private boolean mIsPromoted;
+    private String mAuthorImageUrl;
     private String mClickTrackingParams;
     private String mFeedbackToken;
     private String mFeedbackToken2;
@@ -39,6 +42,8 @@ public final class SimpleMediaItem implements MediaItem {
         SimpleMediaItem mediaItem = new SimpleMediaItem();
 
         mediaItem.mTitle = metadata.getTitle();
+        mediaItem.mBadgeText = metadata.getBadgeText();
+        mediaItem.mAuthorImageUrl = metadata.getAuthorImageUrl();
         mediaItem.mSecondTitle = metadata.getSecondTitle();
         mediaItem.mVideoId = metadata.getVideoId();
         mediaItem.mPlaylistId = metadata.getPlaylistInfo() != null ?
@@ -75,6 +80,9 @@ public final class SimpleMediaItem implements MediaItem {
         mediaItem.mIsLive = video.isLive;
         mediaItem.mIsUpcoming = video.isUpcoming;
         mediaItem.mIsMovie = video.isMovie;
+        mediaItem.mIsShorts = video.isShorts;
+        mediaItem.mIsPromoted = video.isPromoted;
+        mediaItem.mAuthorImageUrl = video.authorImageUrl;
         mediaItem.mClickTrackingParams = video.clickTrackingParams;
         if (video.mediaItem != null) {
             mediaItem.mFeedbackToken = video.mediaItem.getFeedbackToken();
@@ -102,8 +110,12 @@ public final class SimpleMediaItem implements MediaItem {
 
     @Override
     public boolean isShorts() {
-        return false;
+        return mIsShorts;
     }
+
+    @Override public boolean isPromoted() { return mIsPromoted; }
+
+    @Override public String getAuthorImageUrl() { return mAuthorImageUrl; }
 
     @Override
     public boolean isMovie() {

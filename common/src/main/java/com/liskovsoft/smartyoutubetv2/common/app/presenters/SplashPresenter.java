@@ -263,7 +263,13 @@ public class SplashPresenter extends BasePresenter<SplashView> {
                 PlaybackPresenter playbackPresenter = PlaybackPresenter.instance(getContext());
                 boolean finishOnEnded = IntentExtractor.hasFinishOnEndedFlag(intent);
                 boolean incognito = IntentExtractor.isIncognitoIntent(intent);
-                playbackPresenter.openVideo(videoId, finishOnEnded, timeMs, incognito);
+                Video requested = Video.from(videoId);
+                requested.finishOnEnded = finishOnEnded;
+                requested.pendingPosMs = timeMs;
+                requested.incognito = incognito;
+                // A direct link may play once in the normal player. Remember its kind for history.
+                requested.isShorts = IntentExtractor.extractShortsId(intent) != null;
+                playbackPresenter.openVideo(requested);
 
                 enablePlayerOnlyModeIfNeeded(intent);
 

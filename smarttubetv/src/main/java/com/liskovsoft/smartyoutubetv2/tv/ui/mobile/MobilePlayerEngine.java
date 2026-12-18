@@ -53,6 +53,7 @@ public abstract class MobilePlayerEngine extends Fragment implements PlaybackVie
         if (changed) onPlayerCreated();
     }
     protected void onPlayerCreated() {}
+    final MobilePlaybackSession playbackSession() { return session; }
     protected void resumePlaybackService() {
         if (session != null) session.attach((MobilePlaybackFragment) this, surface);
     }

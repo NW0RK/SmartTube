@@ -15,6 +15,7 @@ import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.SimpleMediaItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoPages;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.VideoActionPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.VideoMenuPresenter;
@@ -209,16 +210,9 @@ public class ChannelUploadsPresenter extends BasePresenter<ChannelUploadsView> i
 
         getView().showProgressBar(true);
 
-        MediaGroup mediaGroup = group.getMediaGroup();
-
-        Observable<MediaGroup> continuation;
-
-        continuation = getContentService().continueGroupObserve(mediaGroup);
-
-        mScrollAction = continuation
+        mScrollAction = VideoPages.next(getContentService(), group)
                 .subscribe(
-                        continueMediaGroup -> {
-                            VideoGroup newGroup = VideoGroup.from(group, continueMediaGroup);
+                        newGroup -> {
                             getView().update(newGroup);
                             mBrowseProcessor.process(newGroup);
                         },
@@ -286,7 +280,9 @@ public class ChannelUploadsPresenter extends BasePresenter<ChannelUploadsView> i
         mBrowseProcessor.process(group);
 
         // Hide loading as long as first group received
-        if (!group.isEmpty()) {
+        if (group.isEmpty() && group.getNextPageKey() != null) {
+            continueGroup(group);
+        } else {
             getView().showProgressBar(false);
         }
     }

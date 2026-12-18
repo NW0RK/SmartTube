@@ -36,6 +36,10 @@ public class MobilePlaybackService extends Service {
                 && current.playback.getVideo() != null;
     }
 
+    static MobilePlaybackSession activeSession() {
+        return hasSession() ? current.playback : null;
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         current = this;
@@ -53,8 +57,15 @@ public class MobilePlaybackService extends Service {
         active = playingOrBuffering;
         token = sessionToken;
         if (active && !started) {
-            startForegroundService(new Intent(this, MobilePlaybackService.class));
-            started = true;
+            try {
+                startForegroundService(new Intent(this, MobilePlaybackService.class));
+                started = true;
+            } catch (IllegalStateException rejected) {
+                // A late callback may arrive after Android revoked the foreground launch window.
+                // Stay bound and retry when the player returns to the foreground.
+                active = false;
+                return;
+            }
         }
         if (active && !wakeLock.isHeld()) wakeLock.acquire();
         if (!active && wakeLock.isHeld()) wakeLock.release();

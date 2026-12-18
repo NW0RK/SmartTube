@@ -104,7 +104,6 @@ public class MobileRecommendationTest {
         activity.setTheme(R.style.MobileTheme);
         FrameLayout parent = new FrameLayout(activity);
         MobileFeedAdapter adapter = new MobileFeedAdapter(v -> {}, v -> {}, v -> {});
-        adapter.setCompactCards(true);
         MobileFeedAdapter.Card card = (MobileFeedAdapter.Card) adapter.onCreateViewHolder(parent, 1);
         card.title.setText("A long recommendation title that wraps underneath the thumbnail without occupying the overflow column");
         card.meta.setText("Creator · 10K views · Yesterday");
@@ -119,10 +118,14 @@ public class MobileRecommendationTest {
         ((ViewGroup) card.itemView).offsetDescendantRectToMyCoords(card.image, thumbnail);
         ((ViewGroup) card.itemView).offsetDescendantRectToMyCoords(card.title, title);
         assertTrue(title.top >= thumbnail.bottom);
-        assertEquals(thumbnail.left, title.left);
+        assertEquals(0, thumbnail.left);
+        assertTrue(title.left > thumbnail.left);
         assertTrue(title.right < thumbnail.right);
         assertEquals(2, card.title.getMaxLines());
-        assertTrue(card.meta.getTop() >= card.title.getBottom());
+        android.graphics.Rect metadata = new android.graphics.Rect();
+        card.meta.getDrawingRect(metadata);
+        ((ViewGroup) card.itemView).offsetDescendantRectToMyCoords(card.meta, metadata);
+        assertTrue(metadata.top >= title.bottom);
         host.destroy();
     }
 
@@ -131,7 +134,6 @@ public class MobileRecommendationTest {
         Activity activity = host.get();
         activity.setTheme(R.style.MobileTheme);
         MobileFeedAdapter adapter = new MobileFeedAdapter(v -> {}, v -> {}, v -> {});
-        adapter.setCompactCards(true);
         MobileFeedAdapter.Card card = (MobileFeedAdapter.Card) adapter.onCreateViewHolder(new FrameLayout(activity), 1);
         com.liskovsoft.smartyoutubetv2.common.app.models.data.Video video = new com.liskovsoft.smartyoutubetv2.common.app.models.data.Video();
         video.videoId = "recommendation";

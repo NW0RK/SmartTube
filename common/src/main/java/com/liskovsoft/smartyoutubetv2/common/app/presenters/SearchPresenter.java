@@ -10,6 +10,7 @@ import com.liskovsoft.sharedutils.rx.RxHelper;
 import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoPages;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.search.MediaServiceSearchTagProvider;
@@ -62,6 +63,10 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
 
     @Override
     public void onViewInitialized() {
+        onViewInitialized(true);
+    }
+
+    public void onViewInitialized(boolean start) {
         super.onViewInitialized();
 
         if (!AccountsData.instance(getContext()).isPasswordAccepted()) {
@@ -71,7 +76,7 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
 
         getView().setTagsProvider(new MediaServiceSearchTagProvider(getSearchData().isSearchHistoryDisabled()));
 
-        startSearchInt();
+        if (start) startSearchInt();
     }
 
     @Override
@@ -85,11 +90,7 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
         super.onFinish();
 
         mSearchText = null;
-        mUploadDateOptions = 0;
-        mDurationOptions = 0;
-        mTypeOptions = 0;
-        mFeatureOptions = 0;
-        mSortingOptions = 0;
+        restoreFilters(new int[5]);
         mIsVoice = false;
     }
 
@@ -180,15 +181,13 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
 
         mLoadAction = contentService.getSearchObserve(searchText,
                 mUploadDateOptions | mDurationOptions | mTypeOptions | mFeatureOptions | mSortingOptions)
+                .concatMap(io.reactivex.Observable::fromIterable)
+                .concatMap(page -> VideoPages.first(contentService, VideoGroup.from(page)))
                 .subscribe(
-                        mediaGroups -> {
-                            Log.d(TAG, "Receiving results for '%s'", searchText);
-                            for (MediaGroup mediaGroup : mediaGroups) {
-                                VideoGroup group = VideoGroup.from(mediaGroup);
-                                startPlayFirstVideo(group);
-                                getView().updateSearch(group);
-                                mBrowseProcessor.process(group);
-                            }
+                        group -> {
+                            startPlayFirstVideo(group);
+                            getView().updateSearch(group);
+                            mBrowseProcessor.process(group);
                         },
                         error -> {
                             Log.e(TAG, "loadSearchData error: %s", error.getMessage());
@@ -217,14 +216,9 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
 
         getView().showProgressBar(true);
 
-        MediaGroup mediaGroup = group.getMediaGroup();
-
-        ContentService contentService = getContentService();
-
-        mScrollAction = contentService.continueGroupObserve(mediaGroup)
+        mScrollAction = VideoPages.next(getContentService(), group)
                 .subscribe(
-                        continueMediaGroup -> {
-                            VideoGroup newGroup = VideoGroup.from(group, continueMediaGroup);
+                        newGroup -> {
                             getView().updateSearch(newGroup);
                             mBrowseProcessor.process(newGroup);
                         },
@@ -296,6 +290,31 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
         } else {
             getView().startSearch(mSearchText);
         }
+    }
+
+    public int[] filterState() {
+        return new int[]{mUploadDateOptions, mDurationOptions, mTypeOptions, mFeatureOptions, mSortingOptions};
+    }
+
+    public void restoreFilters(int[] state) {
+        if (state == null || state.length != 5) return;
+        mUploadDateOptions = state[0];
+        mDurationOptions = state[1];
+        mTypeOptions = state[2];
+        mFeatureOptions = state[3];
+        mSortingOptions = state[4];
+    }
+
+    public int contentType() { return mTypeOptions; }
+
+    public boolean hasFilters() {
+        return (mUploadDateOptions | mDurationOptions | mTypeOptions | mFeatureOptions | mSortingOptions) != 0;
+    }
+
+    public void filterByType(int type) {
+        if (type == 0) restoreFilters(new int[5]);
+        else mTypeOptions = type;
+        loadSearchResult();
     }
 
     public void onSearchSettingsClicked() {

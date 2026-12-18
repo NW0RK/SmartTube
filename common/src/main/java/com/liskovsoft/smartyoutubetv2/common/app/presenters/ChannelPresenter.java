@@ -10,6 +10,7 @@ import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoPages;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
@@ -35,7 +36,12 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
     private final List<List<MediaGroup>> mPendingGroups = new ArrayList<>();
     private Disposable mUpdateAction;
     private Disposable mScrollAction;
+    private final io.reactivex.disposables.CompositeDisposable mRowActions =
+            new io.reactivex.disposables.CompositeDisposable();
+    public static final int SORTED_GROUP = 144;
+    public static final int SEARCH_GROUP = 112;
     private int mSortIdx;
+    private Disposable mInteractiveAction;
     private Video mChannel;
 
     private interface OnChannelId {
@@ -152,7 +158,8 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
         }
 
         disposeActions();
-
+        if (mChannel != null && mChannel.channelId != null && !channelId.equals(mChannel.channelId))
+            mChannel = null;
         mChannelId = channelId;
 
         if (getView() != null) {
@@ -182,7 +189,8 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
     }
 
     private void disposeActions() {
-        RxHelper.disposeActions(mUpdateAction, mScrollAction);
+        RxHelper.disposeActions(mUpdateAction, mScrollAction, mInteractiveAction);
+        mRowActions.clear();
         getServiceManager().disposeActions();
         mSortIdx = 0;
         mBrowseProcessor.dispose();
@@ -221,14 +229,17 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
         getViewManager().startView(ChannelView.class);
 
         for (MediaGroup mediaGroup : mediaGroups) {
-            if (mediaGroup.getMediaItems() == null) {
-                Log.e(TAG, "updateRowsHeader: MediaGroup is empty. Group Name: " + mediaGroup.getTitle());
+            if (mediaGroup == null || mediaGroup.getType() == MediaGroup.TYPE_SHORTS ||
+                    (mediaGroup.getMediaItems() == null && mediaGroup.getNextPageKey() == null)) {
+                Log.d(TAG, "Skipping absent or excluded channel row");
                 continue;
             }
 
-            VideoGroup group = VideoGroup.from(mediaGroup);
-            getView().update(group);
-            mBrowseProcessor.process(group);
+            mRowActions.add(VideoPages.first(getContentService(), VideoGroup.from(mediaGroup)).subscribe(group -> {
+                if (getView() == null) return;
+                getView().update(group);
+                mBrowseProcessor.process(group);
+            }, error -> Log.e(TAG, "Channel row: %s", error.getMessage())));
         }
 
         getView().showProgressBar(false);
@@ -255,12 +266,9 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
 
         getView().showProgressBar(true);
 
-        MediaGroup mediaGroup = group.getMediaGroup();
-
-        mScrollAction = getContentService().continueGroupObserve(mediaGroup)
+        mScrollAction = VideoPages.next(getContentService(), group)
                 .subscribe(
-                        continueMediaGroup -> {
-                            VideoGroup newGroup = VideoGroup.from(group, continueMediaGroup);
+                        newGroup -> {
                             getView().update(newGroup);
                             mBrowseProcessor.process(newGroup);
                         },
@@ -354,64 +362,88 @@ public class ChannelPresenter extends BasePresenter<ChannelView> implements Vide
     }
 
     public void onSearchSettingsClicked() {
-        Observable<List<MediaGroup>> sorting = getContentService().getChannelSortingOptionsObserve(getChannelId());
-        Disposable result = sorting.subscribe(
-                items -> {
-                    AppDialogPresenter dialogPresenter = AppDialogPresenter.instance(getContext());
-                    List<OptionItem> options = new ArrayList<>();
-                    int idx = 0;
-                    for (MediaGroup group : items) {
-                        final int tempIdx = idx;
-                        options.add(UiOptionItem.from(group.getTitle(), item -> {
-                            //dialogPresenter.closeDialog();
-                            Observable<MediaGroup> continuation = getContentService().continueGroupObserve(group);
-                            Disposable result2 = continuation.subscribe(mediaGroup -> {
-                                if (getView() == null) {
-                                    return;
-                                }
+        loadSortingOptions(null);
+    }
 
-                                VideoGroup replace = VideoGroup.from(mediaGroup);
-                                replace.setId(144);
-                                replace.setPosition(0);
-                                replace.setAction(VideoGroup.ACTION_REPLACE);
-                                getView().update(replace);
-                                //getView().setPosition(1);
-                                mSortIdx = tempIdx;
-                            });
-                        }, mSortIdx == idx));
-                        idx++;
-                    }
-                    dialogPresenter.appendRadioCategory(getContext().getString(R.string.search_sorting), options);
-                    dialogPresenter.showDialog();
-                },
-                error -> Log.e(TAG, "onSearchSettingsClicked error: %s", error.getMessage())
-        );
+    public int selectedSort() { return mSortIdx; }
+
+    public void restoreSort(int index) {
+        loadSortingOptions(index);
+    }
+
+    private void loadSortingOptions(Integer restoreIndex) {
+        RxHelper.disposeActions(mInteractiveAction);
+        mInteractiveAction = getContentService().getChannelSortingOptionsObserve(getChannelId()).subscribe(items -> {
+            if (getView() == null) return;
+            if (items.isEmpty()) {
+                getView().sortingUnavailable();
+                return;
+            }
+            if (restoreIndex != null && restoreIndex >= 0 && restoreIndex < items.size()) {
+                sort(items.get(restoreIndex), restoreIndex);
+                return;
+            }
+            AppDialogPresenter dialog = AppDialogPresenter.instance(getContext());
+            List<OptionItem> options = new ArrayList<>();
+            for (int i = 0; i < items.size(); i++) {
+                final int index = i;
+                MediaGroup group = items.get(i);
+                if (group == null || group.getTitle() == null) continue;
+                options.add(UiOptionItem.from(group.getTitle(), option -> {
+                    if (!option.isSelected()) return;
+                    dialog.closeDialog();
+                    sort(group, index);
+                }, mSortIdx == index));
+            }
+            if (options.isEmpty()) {
+                getView().sortingUnavailable();
+                return;
+            }
+            dialog.appendRadioCategory(getContext().getString(R.string.search_sorting), options);
+            dialog.showDialog();
+        }, error -> {
+            Log.e(TAG, "Channel sort options: %s", error.getMessage());
+            if (getView() != null) getView().sortingUnavailable();
+        });
+    }
+
+    private void sort(MediaGroup group, int index) {
+        loadSelection(getContentService().continueGroupObserve(group), SORTED_GROUP, group.getTitle(), index);
     }
 
     public boolean onSearchSubmit(String query) {
-        Observable<MediaGroup> search = getContentService().getChannelSearchObserve(getChannelId(), query);
-        Disposable result = search.subscribe(
-                items -> {
-                    if (getView() == null) {
-                        return;
-                    }
+        if (query == null || query.trim().isEmpty()) return false;
+        loadSelection(getContentService().getChannelSearchObserve(getChannelId(), query),
+                SEARCH_GROUP, query, mSortIdx);
+        return true;
+    }
 
-                    VideoGroup update = VideoGroup.from(items);
-
-                    if (update.isEmpty()) {
+    private void loadSelection(Observable<MediaGroup> source, int id, String title, int sortIndex) {
+        if (getView() == null) return;
+        RxHelper.disposeActions(mInteractiveAction);
+        getView().showProgressBar(true);
+        mInteractiveAction = source.concatMap(page -> VideoPages.first(getContentService(), VideoGroup.from(page)))
+                .subscribe(group -> {
+                    if (getView() == null) return;
+                    getView().showProgressBar(false);
+                    if (group.isEmpty()) {
                         MessageHelpers.showMessage(getContext(), R.string.nothing_found);
                         return;
                     }
-
-                    update.setId(112);
-                    update.setPosition(0);
-                    update.setAction(VideoGroup.ACTION_REPLACE);
-                    getView().update(update);
+                    mSortIdx = sortIndex;
+                    group.setId(id);
+                    group.setPosition(0);
+                    group.setTitle(title);
+                    group.setAction(VideoGroup.ACTION_REPLACE);
+                    getView().update(group);
+                    mBrowseProcessor.process(group);
                     getView().setPosition(1);
-                },
-                error -> Log.e(TAG, "onSearchSubmit error: %s", error.getMessage())
-        );
-
-        return true;
+                }, error -> {
+                    Log.e(TAG, "Channel results: %s", error.getMessage());
+                    if (getView() != null) {
+                        getView().showProgressBar(false);
+                        MessageHelpers.showMessage(getContext(), R.string.nothing_found);
+                    }
+                }, () -> { if (getView() != null) getView().showProgressBar(false); });
     }
 }

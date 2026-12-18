@@ -5,18 +5,13 @@
     "motion": [
       {
         "name": "enter",
-        "value": "100ms cubic-bezier(0.2,0,0,1)",
+        "value": "200ms cubic-bezier(0.2,0,0,1)",
         "purpose": "Interruptible entry, respects system animator scale"
       },
       {
         "name": "controls",
         "value": "180ms cubic-bezier(0.2,0,0,1)",
         "purpose": "Player controls"
-      },
-      {
-        "name": "navigation",
-        "value": "220ms ease-in-out",
-        "purpose": "Interruptible bottom navigation slide and clearance, respects system animator scale"
       },
       {
         "name": "selection",
@@ -33,19 +28,43 @@
       {
         "name": "tablet",
         "value": "600dp",
-        "purpose": "Existing two-column feed; full-span headings retained"
+        "purpose": "Two-column feeds with 8dp gutters and full-span headings"
       }
-    ]
+    ],
+    "typography": {
+      "title": "16sp medium",
+      "watch-title": "18sp condensed bold",
+      "headline": "24sp bold",
+      "body": "16sp",
+      "metadata": "13sp",
+      "label": "14sp",
+      "navigation": "11sp"
+    },
+    "sizes": {
+      "icon": "24dp",
+      "target": "48dp",
+      "navigation-minimum": "56dp",
+      "space": "8dp",
+      "page": "16dp",
+      "section": "24dp",
+      "panel-radius": "12dp",
+      "topic-radius": "10dp",
+      "mini-player": "160dp to 540dp, 232dp minimum on tablets when space permits"
+    }
   },
   "narrative": {
-    "northStar": "Content first, NikoTube identity",
-    "overview": "YouTube-first, dark-only, phones first. Preserve native Android behavior and current tablet structure.",
-    "navigation": "No browse branding toolbar. OLED black (#000000), icon-only Home, History, Search, You with accessible labels. Ease in/out while hiding down and revealing up; preserve keyboard clearance. No top section strip; former destinations including Music and Subscriptions are accessible under You.",
-    "feedback": "Whole-shape pressed/focused/hovered fills preserve each control corner radius. No circular waves on text actions.",
-    "comments": "Restore loaded comments and scroll offset when returning from replies.",
-    "playback": "Portrait video and controls have an 8dp gap below the safe top edge; no gap in fullscreen or PiP. Like and Dislike icons use secondary text color at rest and turn white when selected; the Like count uses accent when selected. Overlay buttons are transparent at rest with visible icons and state feedback.",
-    "loading": "Home pagination remains automatic and silent, without spinner or reserved space; retain initial placeholders and recoverable errors.",
-    "description": "Use the comments-style sheet below the actual video bottom in portrait and beside video in landscape, preserving video interaction, links, timestamps, and Close/Back dismissal."
+    "northStar": "Familiar Android video viewing with the NikoTube identity",
+    "overview": "Use native Java and XML views, system font scaling, real service data and the dark NikoTube palette.",
+    "navigation": "Keep Home, Subscriptions and You labeled and visible while scrolling. Reserve measured space above system insets and hide the bar for the keyboard. Restore each destination and scroll offset.",
+    "home": "Use the orange-red NikoTube mark, notifications, search and horizontally scrollable service topics. Use still, edge-to-edge 16:9 phone thumbnails with progress, badges and a separate creator row.",
+    "library": "Use real subscription channel avatars and recent uploads. You contains the account profile, History, Playlists, Watch Later, liked videos and settings.",
+    "search": "Offer voice, clear, editable suggestions, quick content types and full search filters. Restore drafts, filters and result position. Derive channel tabs and sorting from the service.",
+    "feedback": "Use whole-shape feedback, visible focus and selected and disabled states. Preserve 48dp targets and direction-aware spacing.",
+    "comments": "Reuse the first page for the preview and expanded sheet. Restore the parent position after reading replies.",
+    "playback": "Place video at the safe top edge, with centered transport controls, fine scrubbing, hold for 2× and fullscreen pinch zoom. Keep actions reachable at large text sizes.",
+    "miniPlayer": "Back or swipe down exits fullscreen first, then minimizes. Transfer the existing player above the bar or keyboard. Support drag, pinch, double tap, edge hide, restore, play, pause, close and expand.",
+    "loading": "Retain loaded content. Keep Home pagination silent. Follow advancing tokens past excluded content and show useful empty and recovery states.",
+    "description": "Place the sheet below the portrait video or beside the fullscreen video. Keep links, timestamps and dismissal actions active."
   },
-  "generatedAt": "2026-11-02T10:06:37.625Z"
+  "generatedAt": "2026-12-18T16:55:33Z"
 }

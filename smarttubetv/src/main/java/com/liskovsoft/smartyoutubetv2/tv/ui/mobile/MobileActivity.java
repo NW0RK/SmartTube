@@ -30,8 +30,17 @@ public abstract class MobileActivity extends MotherActivity {
         super.onResume();
         stopWatchForBrowsing();
         getViewManager().addTop(this);
+        MobileNavigationShell shell = findViewById(R.id.mobile_navigation_shell);
+        if (shell != null) shell.resumePlayer();
         android.view.View player = findViewById(R.id.mobile_return_to_player);
         if (player != null) player.setVisibility(MobilePlaybackService.hasSession() ? android.view.View.VISIBLE : android.view.View.GONE);
+    }
+
+    @Override
+    protected void onStop() {
+        MobileNavigationShell shell = findViewById(R.id.mobile_navigation_shell);
+        if (shell != null) shell.releasePlayer();
+        super.onStop();
     }
 
     // Playback intent belongs to the user; Home and screen lock never toggle it.

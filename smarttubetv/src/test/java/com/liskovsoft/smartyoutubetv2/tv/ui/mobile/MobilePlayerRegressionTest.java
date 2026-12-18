@@ -147,7 +147,10 @@ public class MobilePlayerRegressionTest {
                         RuntimeEnvironment.getApplication(),
                         android.R.style.Theme_Material_NoActionBar);
         View stage = LayoutInflater.from(context).inflate(R.layout.mobile_player_stage, null);
-        MobilePlaybackFragment fragment = new MobilePlaybackFragment();
+        org.robolectric.android.controller.ServiceController<MobilePlaybackService> service =
+                org.robolectric.Robolectric.buildService(MobilePlaybackService.class).create();
+        MobilePlaybackSession fragment = ((MobilePlaybackService.LocalBinder)
+                service.get().onBind(new android.content.Intent())).session();
         fragment.surface = stage.findViewById(R.id.mobile_player_surface);
         View video = fragment.surface.getVideoSurfaceView();
         assertNotNull(video);
@@ -161,6 +164,7 @@ public class MobilePlayerRegressionTest {
         fragment.setZoomPercents(-1);
         assertEquals(-1f, video.getScaleX(), 0f);
         assertEquals(1f, video.getScaleY(), 0f);
+        service.destroy();
     }
 
     @Test

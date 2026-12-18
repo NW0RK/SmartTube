@@ -1,0 +1,4 @@
+<resources>
+    <dimen name="mobile_feed_gutter">8dp</dimen>
+    <dimen name="mobile_mini_min_width">232dp</dimen>
+</resources>

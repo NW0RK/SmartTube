@@ -3,7 +3,7 @@ def dependencyLock = new Properties()
 new File(settingsDir, 'dependencies.properties').withInputStream { dependencyLock.load(it) }
 
 def git = { File directory, List arguments ->
-    def command = ['git', '-C', directory.absolutePath] + arguments.collect { it.toString() }
+    def command = ['git', '-C', directory.absolutePath, '-c', 'core.autocrlf=input'] + arguments.collect { it.toString() }
     def process = new ProcessBuilder(command).redirectErrorStream(true).start()
     def output = process.inputStream.getText('UTF-8').trim()
     [code: process.waitFor(), output: output]
@@ -28,18 +28,20 @@ File media = gradle.ext.mediaServiceCoreRoot
 requireRevision('SharedModules', shared, dependencyLock.getProperty('sharedModulesRevision'))
 requireRevision('MediaServiceCore', media, dependencyLock.getProperty('mediaServiceCoreRevision'))
 
-File patch = new File(settingsDir, dependencyLock.getProperty('mediaServiceCorePatch'))
-if (!patch.isFile()) throw new GradleException("Missing NikoTube dependency patch: ${patch}")
+['mediaServiceCorePatch', 'mediaServiceViewerPatch'].each { key ->
+    File patch = new File(settingsDir, dependencyLock.getProperty(key))
+    if (!patch.isFile()) throw new GradleException("Missing NikoTube dependency patch: ${patch}")
 
-// A repeated Gradle invocation leaves an already-patched tree untouched.
-if (git(media, ['apply', '--reverse', '--check', patch.absolutePath]).code != 0) {
-    def check = git(media, ['apply', '--check', patch.absolutePath])
-    if (check.code != 0) {
-        throw new GradleException('Cannot apply the NikoTube dependency patch. No files were changed. ' +
-                'Existing dependency deletions or edits must be preserved; use isolated dependency ' +
-                "copies via -PsharedModulesRoot and -PmediaServiceCoreRoot.\n${check.output}")
+    // A repeated Gradle invocation leaves an already-patched tree untouched.
+    if (git(media, ['apply', '--reverse', '--check', patch.absolutePath]).code != 0) {
+        def check = git(media, ['apply', '--check', patch.absolutePath])
+        if (check.code != 0) {
+            throw new GradleException('Cannot apply the NikoTube dependency patch. No files were changed. ' +
+                    'Existing dependency deletions or edits must be preserved; use isolated dependency ' +
+                    "copies via -PsharedModulesRoot and -PmediaServiceCoreRoot.\n${check.output}")
+        }
+        def applied = git(media, ['apply', '--whitespace=nowarn', patch.absolutePath])
+        if (applied.code != 0) throw new GradleException("Dependency patch failed: ${applied.output}")
+        logger.lifecycle("Applied ${patch.name} to pinned MediaServiceCore sources.")
     }
-    def applied = git(media, ['apply', '--whitespace=nowarn', patch.absolutePath])
-    if (applied.code != 0) throw new GradleException("Dependency patch failed: ${applied.output}")
-    logger.lifecycle('Applied NikoTube customizations to pinned MediaServiceCore sources.')
 }

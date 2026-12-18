@@ -41,7 +41,11 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
     protected MobileTrackSelector mobileTrackSelector;
     private FormatItem manualVideoFormat;
     private Video currentVideo;
+    private android.os.Bundle watchPosition;
     protected PlayerView surface;
+    final MobileMiniPlayer.Position miniPosition = new MobileMiniPlayer.Position();
+    private MobileMiniPlayer mini;
+    private int gravity = android.view.Gravity.CENTER;
     private MediaSessionCompat mMediaSession;
     private MediaSessionConnector mMediaSessionConnector;
     private boolean mIsEngineBlocked;
@@ -50,7 +54,8 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
     private int resizeMode;
     private Player.EventListener playbackServiceListener;
     private int zoom = 100, rotation;
-    private float aspect;
+    private float aspect, gestureZoom = 1f;
+    private PlaybackParameters beforeHold;
     private boolean flip;
     private final MobileCaptions captions = new MobileCaptions();
     private boolean subtitlesVisible = true;
@@ -82,38 +87,79 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
         boolean sameUi = ui() == view;
         attachUi(view);
         setUiVisible(true);
-        surface = playerSurface;
+        miniPosition.edge = 0;
         mPlaybackPresenter.setContext(view.requireContext());
         mPlaybackPresenter.setView(this);
         if (fresh) {
+            surface = playerSurface;
             mPlaybackPresenter.onViewInitialized();
             initializePlayer();
         } else {
             view.clearRestoredPosition();
-            if (surface != null) surface.setPlayer(mPlayer);
             view.sessionPlayerCreated(this);
-            if (!sameUi) replayUi();
+            if (!sameUi) {
+                replayUi();
+                if (watchPosition != null) view.restoreWatchPosition(watchPosition);
+            }
         }
         setVisible(view, true);
         mPlaybackPresenter.onViewResumed();
+    }
+
+    void rememberWatchPosition(MobilePlaybackFragment view, android.os.Bundle position) {
+        if (ui() == view && position != null) watchPosition = position;
+    }
+
+    // Switch the target before detaching its predecessor. Android stops the old Activity
+    // after its successor resumes, so an old onStop must never clear a newer target.
+    private void switchSurface(PlayerView next) {
+        PlayerView old = surface;
+        if (old != next) {
+            stopSpeedHold();
+            gestureZoom = 1f;
+        }
+        surface = next;
+        if (mPlayer != null) {
+            PlayerView.switchTargetView(mPlayer, old, next);
+            if (next != null && next.getPlayer() != mPlayer) next.setPlayer(mPlayer);
+        }
+        if (mobileTrackSelector != null && (old == null) != (next == null)) {
+            mobileTrackSelector.setParameters(mobileTrackSelector.buildUponParameters()
+                    .setRendererDisabled(0, next == null));
+            if (next != null) restorePerVideoQuality();
+        }
+        if (next != null) {
+            next.setResizeMode(resizeMode);
+            setVideoGravity(gravity);
+            applyTransform();
+            updateCaptionVisibility();
+        }
+    }
+
+    void attachMini(MobileMiniPlayer player) {
+        MobileMiniPlayer old = mini;
+        mini = player;
+        setUiVisible(false);
+        switchSurface(player.surface);
+        if (old != null && old != player) old.detach();
+        player.refresh();
+    }
+
+    void detachMini(MobileMiniPlayer player) {
+        if (mini != player) return;
+        mini = null;
+        if (surface == player.surface) switchSurface(null);
     }
 
     void setVisible(MobilePlaybackFragment view, boolean visible) {
         if (ui() != view) return;
         setUiVisible(visible);
         if (visible) {
-            surface = view.surface;
-            if (surface != null && mPlayer != null) surface.setPlayer(mPlayer);
-            if (surface != null) surface.setResizeMode(resizeMode);
-            applyTransform();
-            updateCaptionVisibility();
-        } else {
-            if (surface != null) surface.setPlayer(null);
-            surface = null;
+            switchSurface(view.surface);
+            if (mini != null) mini.detach();
+        } else if (surface == view.surface) {
+            switchSurface(null);
         }
-        if (mobileTrackSelector != null)
-            mobileTrackSelector.setParameters(mobileTrackSelector.buildUponParameters().setRendererDisabled(0, !visible));
-        if (visible) restorePerVideoQuality();
     }
 
     void detach(MobilePlaybackFragment view) {
@@ -123,7 +169,9 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
     }
 
     void close() {
+        if (mini != null) mini.detach();
         releasePlayer();
+        surface = null;
         mPlaybackPresenter.onFinish();
         if (mPlaybackPresenter.getPlayer() == this) {
             mPlaybackPresenter.onViewDestroyed();
@@ -134,10 +182,16 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
 
     @Override public void setVideo(Video video) {
         Video previous = getVideo();
-        if (video == null || previous == null || !java.util.Objects.equals(video.videoId, previous.videoId)) resetMobileQuality();
+        if (video == null || previous == null || !java.util.Objects.equals(video.videoId, previous.videoId)) {
+            watchPosition = null;
+            resetMobileQuality();
+            stopSpeedHold();
+            setGestureZoom(1f);
+        }
         currentVideo = video;
         mExoPlayerController.setVideo(video);
         if (ui() != null) ui().setVideo(video);
+        if (mini != null) mini.refresh();
         owner.refreshNotification();
     }
 
@@ -148,7 +202,7 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
         selector.manual = manualVideoFormat != null;
         mobileTrackSelector = selector;
         selector.requireSupportedFormats();
-        selector.setParameters(selector.buildUponParameters().setRendererDisabled(0, !isPlaybackUiVisible()));
+        selector.setParameters(selector.buildUponParameters().setRendererDisabled(0, surface == null));
         mExoPlayerController.setTrackSelector(selector);
         CustomOverridesRenderersFactory renderers =
                 new CustomOverridesRenderersFactory(requireContext());
@@ -157,6 +211,8 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
         playbackServiceListener = new Player.EventListener() {
             @Override
             public void onPlayerStateChanged(boolean playWhenReady, int state) {
+                if (!playWhenReady || state == Player.STATE_ENDED) stopSpeedHold();
+                if (mini != null) mini.refresh();
                 // Reserve protection while the initial source is still being resolved.
                 if (state == Player.STATE_IDLE) return;
                 boolean active = playWhenReady
@@ -244,6 +300,7 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
 
     protected void releasePlayer() {
         if (mPlayer == null) return;
+        stopSpeedHold();
         mPlayer.removeListener(playbackServiceListener);
         playbackServiceListener = null;
         // Stop protection before releasing the player, including while it is buffering.
@@ -302,9 +359,7 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
 
     @Override
     public void finish() {
-        android.app.Activity activity = getActivity();
         owner.stopPlayback();
-        if (activity != null) activity.finish();
     }
 
     @Override
@@ -316,7 +371,7 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
         if (surface == null) return;
         android.view.View video = surface.getVideoSurfaceView();
         if (video != null) {
-            float scale = zoom > 0 ? zoom / 100f : 1f;
+            float scale = gestureZoom * (zoom > 0 ? zoom / 100f : 1f);
             video.setScaleX(flip ? -scale : scale);
             video.setScaleY(scale);
             video.setRotation(rotation);
@@ -576,11 +631,32 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
 
     @Override
     public float getSpeed() {
-        return mExoPlayerController.getSpeed();
+        return beforeHold == null ? mExoPlayerController.getSpeed() : beforeHold.speed;
+    }
+
+    // A gesture must not trigger the controller's speed preference and per-channel callbacks.
+    boolean startSpeedHold() {
+        if (mPlayer == null || beforeHold != null || !mPlayer.getPlayWhenReady()
+                || mPlayer.getPlaybackState() == Player.STATE_ENDED) return false;
+        beforeHold = mPlayer.getPlaybackParameters();
+        mPlayer.setPlaybackParameters(new PlaybackParameters(2f, beforeHold.pitch, beforeHold.skipSilence));
+        return true;
+    }
+
+    void stopSpeedHold() {
+        PlaybackParameters restore = beforeHold;
+        beforeHold = null;
+        if (restore != null && mPlayer != null) mPlayer.setPlaybackParameters(restore);
+    }
+
+    void setGestureZoom(float factor) {
+        gestureZoom = factor;
+        applyTransform();
     }
 
     @Override
     public void setSpeed(float speed) {
+        stopSpeedHold();
         mExoPlayerController.setSpeed(speed);
         // NOTE: Real speed isn't changed immediately, so use supplied speed data
         setButtonState(
@@ -594,6 +670,7 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
 
     @Override
     public void setPitch(float pitch) {
+        stopSpeedHold();
         mExoPlayerController.setPitch(pitch);
     }
 
@@ -644,6 +721,7 @@ final class MobilePlaybackSession extends MobileSessionUi implements com.liskovs
 
     @Override
     public void setVideoGravity(int gravity) {
+        this.gravity = gravity;
         if (surface == null) return;
         android.view.View frame =
                 surface.findViewById(com.google.android.exoplayer2.ui.R.id.exo_content_frame);

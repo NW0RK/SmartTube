@@ -15,9 +15,9 @@ public class MobilePlaybackActivity extends MobileActivity {
     private MobilePlaybackFragment fragment;
     private OrientationEventListener orientationListener;
     private boolean portraitLocked;
-    private boolean forcedFullscreen, stopped;
-    private float fullscreenSwipeStartX = Float.NaN;
-    private float fullscreenSwipeStartY = Float.NaN;
+    private boolean forcedFullscreen;
+    private float swipeStartX = Float.NaN;
+    private float swipeStartY = Float.NaN;
 
     @Override
     public void onCreate(Bundle state) {
@@ -79,41 +79,30 @@ public class MobilePlaybackActivity extends MobileActivity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        boolean exitOnRelease = false;
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            if (isFullscreen() && !isInPictureInPictureMode()) {
-                fullscreenSwipeStartX = event.getX();
-                fullscreenSwipeStartY = event.getY();
-            } else {
-                clearFullscreenSwipe();
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            swipeStartX = event.getX();
+            swipeStartY = fragment != null && !isInPictureInPictureMode()
+                    && fragment.canSwipeDown(swipeStartX, event.getY()) ? event.getY() : Float.NaN;
+        } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
+            swipeStartY = Float.NaN;
+        } else if (action == MotionEvent.ACTION_UP && !Float.isNaN(swipeStartY)) {
+            float dx = event.getX() - swipeStartX;
+            float dy = event.getY() - swipeStartY;
+            swipeStartY = Float.NaN;
+            int threshold = Math.max(MobileUi.dp(this, isFullscreen() ? 96 : 64),
+                    ViewConfiguration.get(this).getScaledTouchSlop() * 4);
+            if (!isFinishing() && !isInPictureInPictureMode() && dy >= threshold && dy > Math.abs(dx) * 1.25f) {
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                if (isFullscreen()) MobileMotion.exitFullscreen(findViewById(android.R.id.content));
+                onBackPressed();
+                return true;
             }
-        } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-            if (isFullscreen() && !isInPictureInPictureMode()
-                    && !Float.isNaN(fullscreenSwipeStartY)) {
-                float dx = event.getX() - fullscreenSwipeStartX;
-                float dy = event.getY() - fullscreenSwipeStartY;
-                int threshold = Math.max(
-                        MobileUi.dp(this, 96), ViewConfiguration.get(this).getScaledTouchSlop() * 4);
-                exitOnRelease = dy >= threshold && dy > Math.abs(dx) * 1.25f;
-            }
-            clearFullscreenSwipe();
-        } else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL
-                || event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
-            clearFullscreenSwipe();
         }
-
-        boolean handled = super.dispatchTouchEvent(event);
-        if (exitOnRelease && !isFinishing()) {
-            View content = findViewById(android.R.id.content);
-            if (content != null) MobileMotion.exitFullscreen(content);
-            exitFullscreen();
-        }
-        return handled || exitOnRelease;
-    }
-
-    private void clearFullscreenSwipe() {
-        fullscreenSwipeStartX = Float.NaN;
-        fullscreenSwipeStartY = Float.NaN;
+        return super.dispatchTouchEvent(event);
     }
 
     private void updateWindow() {
@@ -144,9 +133,6 @@ public class MobilePlaybackActivity extends MobileActivity {
     @Override
     public void finish() {
         MobileDialogActivity.dismissComments(this);
-        if (!stopped) {
-            stopped = true;
-        }
         super.finish();
     }
 

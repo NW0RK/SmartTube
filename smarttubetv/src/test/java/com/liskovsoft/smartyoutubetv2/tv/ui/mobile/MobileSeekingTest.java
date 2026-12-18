@@ -29,9 +29,13 @@ public class MobileSeekingTest {
     }
 
     private boolean touch(MobileSegmentSeekBar bar, int action, float fraction) {
+        return touch(bar, action, fraction, 24);
+    }
+
+    private boolean touch(MobileSegmentSeekBar bar, int action, float fraction, float y) {
         float x = bar.getPaddingLeft() + fraction * (bar.getWidth()
                 - bar.getPaddingLeft() - bar.getPaddingRight());
-        MotionEvent event = MotionEvent.obtain(0, 10, action, x, 24, 0);
+        MotionEvent event = MotionEvent.obtain(0, 10, action, x, y, 0);
         boolean handled = bar.onTouchEvent(event);
         event.recycle();
         return handled;
@@ -58,6 +62,17 @@ public class MobileSeekingTest {
         assertEquals(2, callbacks[1]);
         assertFalse(bar.isPressed());
         assertFalse(bar.wasCancelled());
+    }
+
+    @Test public void pullingAboveTimelineScrubsPreciselyAndReleaseDoesNotJump() {
+        MobileSegmentSeekBar bar = bar();
+        touch(bar, MotionEvent.ACTION_DOWN, .2f);
+        touch(bar, MotionEvent.ACTION_MOVE, .7f, -120);
+        assertTrue(bar.isPrecise());
+        assertEquals(3000, bar.getProgress());
+        touch(bar, MotionEvent.ACTION_UP, .7f);
+        assertFalse(bar.isPrecise());
+        assertEquals(3000, bar.getProgress());
     }
 
     @Test public void cancellationRestoresPositionAndIsReportedBeforeRelease() {

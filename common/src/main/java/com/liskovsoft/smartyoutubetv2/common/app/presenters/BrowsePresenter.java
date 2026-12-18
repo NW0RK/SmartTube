@@ -20,6 +20,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoPages;
 import com.liskovsoft.smartyoutubetv2.common.app.models.errors.CategoryEmptyError;
 import com.liskovsoft.smartyoutubetv2.common.app.models.errors.ErrorFragmentData;
 import com.liskovsoft.smartyoutubetv2.common.app.models.errors.PasswordError;
@@ -187,7 +188,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         int uploadsType = getMainUIData().isUploadsOldLookEnabled() ? BrowseSection.TYPE_GRID : BrowseSection.TYPE_MULTI_GRID;
 
         mSectionsMapping.put(MediaGroup.TYPE_HOME, new BrowseSection(MediaGroup.TYPE_HOME, getContext().getString(R.string.header_home), BrowseSection.TYPE_ROW, R.drawable.icon_home, false));
-        mSectionsMapping.put(MediaGroup.TYPE_SHORTS, new BrowseSection(MediaGroup.TYPE_SHORTS, getContext().getString(R.string.header_shorts), BrowseSection.TYPE_SHORTS_GRID, R.drawable.icon_shorts));
         mSectionsMapping.put(MediaGroup.TYPE_TRENDING, new BrowseSection(MediaGroup.TYPE_TRENDING, getContext().getString(R.string.header_trending), BrowseSection.TYPE_ROW, R.drawable.icon_trending));
         mSectionsMapping.put(MediaGroup.TYPE_KIDS_HOME, new BrowseSection(MediaGroup.TYPE_KIDS_HOME, getContext().getString(R.string.header_kids_home), BrowseSection.TYPE_ROW, R.drawable.icon_kids_home));
         mSectionsMapping.put(MediaGroup.TYPE_SPORTS, new BrowseSection(MediaGroup.TYPE_SPORTS, getContext().getString(R.string.header_sports), BrowseSection.TYPE_ROW, R.drawable.icon_sports));
@@ -223,7 +223,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         mRowMapping.put(MediaGroup.TYPE_GAMING, getContentService().getGamingObserve());
         mRowMapping.put(MediaGroup.TYPE_USER_PLAYLISTS, getContentService().getPlaylistRowsObserve());
 
-        mGridMapping.put(MediaGroup.TYPE_SHORTS, getContentService().getShortsObserve());
         mGridMapping.put(MediaGroup.TYPE_SUBSCRIPTIONS, getContentService().getSubscriptionsObserve());
         mGridMapping.put(MediaGroup.TYPE_HISTORY, getContentService().getHistoryObserve());
         mGridMapping.put(MediaGroup.TYPE_CHANNEL_UPLOADS, getContentService().getSubscribedChannelsByNewContentObserve());
@@ -248,6 +247,17 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                         mSections.add(section);
                     }
                 }
+            }
+        }
+        // Tabs and their library destinations are independent of the TV sidebar. The
+        // restricted profile and password gates still decide which sections may open.
+        if (getView().usesTabNavigation() && !getGeneralData().isChildModeEnabled()) {
+            for (int id : new int[]{MediaGroup.TYPE_HOME, MediaGroup.TYPE_SUBSCRIPTIONS,
+                    MediaGroup.TYPE_CHANNEL_UPLOADS, MediaGroup.TYPE_HISTORY, MediaGroup.TYPE_USER_PLAYLISTS,
+                    MediaGroup.TYPE_NOTIFICATIONS, MediaGroup.TYPE_MUSIC, MediaGroup.TYPE_GAMING,
+                    MediaGroup.TYPE_LIVE, MediaGroup.TYPE_NEWS, MediaGroup.TYPE_SPORTS}) {
+                BrowseSection section = mSectionsMapping.get(id);
+                if (section != null && !mSections.contains(section)) mSections.add(section);
             }
         }
     }
@@ -305,8 +315,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         int bootSectionId = getSidebarService().getBootSectionId();
 
-        // Empty Home on first run fix. Switch to something non-empty.
-        if (!getSignInService().isSigned() && VideoStateService.instance(getContext()).isEmpty()) {
+        mBootSectionIndex = 0;
+        if (getView().usesTabNavigation() && !getGeneralData().isChildModeEnabled()) {
+            bootSectionId = MediaGroup.TYPE_HOME;
+        } else if (!getSignInService().isSigned() && VideoStateService.instance(getContext()).isEmpty()) {
             bootSectionId = MediaGroup.TYPE_MUSIC;
         }
 
@@ -492,9 +504,18 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     @Override
     public void onSectionFocused(int sectionId) {
+        onSectionFocused(sectionId, false);
+    }
+
+    public void onSectionFocused(int sectionId, boolean restored) {
         saveSelectedItems(); // save previous state
         mCurrentSection = findSectionById(sectionId);
         mCurrentVideo = null; // fast scroll through the sections (fix empty selected item)
+        if (restored) {
+            disposeActions();
+            updateRefreshTime();
+            return;
+        }
         updateCurrentSection();
         restoreSelectedItems(); // Don't place anywhere else
     }
@@ -548,7 +569,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         enableSection(MediaGroup.TYPE_NEWS, enable);
         enableSection(MediaGroup.TYPE_HOME, enable);
         enableSection(MediaGroup.TYPE_TRENDING, enable);
-        enableSection(MediaGroup.TYPE_SHORTS, enable);
     }
 
     public void enableSection(int sectionId, boolean enable) {
@@ -647,7 +667,6 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     private void updateSection(BrowseSection section) {
         switch (section.getType()) {
             case BrowseSection.TYPE_GRID:
-            case BrowseSection.TYPE_SHORTS_GRID:
                 if (mGridMapping.containsKey(section.getId())) {
                     Observable<MediaGroup> group = mGridMapping.get(section.getId());
                     updateVideoGrid(section, group, section.isAuthOnly());
@@ -670,6 +689,8 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 break;
             case BrowseSection.TYPE_ERROR:
                 getView().showProgressBar(false);
+                if (getView().usesTabNavigation() && section.getData() instanceof ErrorFragmentData)
+                    getView().showError((ErrorFragmentData) section.getData());
                 break;
         }
 
@@ -739,7 +760,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                             filterHomeIfNeeded(mediaGroups);
 
                             for (MediaGroup mediaGroup : mediaGroups) {
-                                if (mediaGroup.isEmpty()) {
+                                if (mediaGroup.getType() == MediaGroup.TYPE_SHORTS || (mediaGroup.isEmpty() && mediaGroup.getNextPageKey() == null)) {
                                     Log.e(TAG, "loadRowsHeader: MediaGroup is empty. Group Name: " + mediaGroup.getTitle());
                                     continue;
                                 }
@@ -841,24 +862,11 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             getView().showProgressBar(true);
         }
 
-        MediaGroup mediaGroup = group.getMediaGroup();
-
-        Observable<MediaGroup> continuation;
-
-        //if (mediaGroup.getType() == MediaGroup.TYPE_SUGGESTIONS) { // Pinned playlist
-        //    continuation = mItemService.continueGroupObserve(mediaGroup);
-        //} else {
-        //    continuation = getContentService().continueGroupObserve(mediaGroup);
-        //}
-
-        continuation = getContentService().continueGroupObserve(mediaGroup);
-
-        Disposable continueAction = continuation
+        Disposable continueAction = VideoPages.next(getContentService(), group)
                 .subscribe(
-                        continueGroup -> {
+                        videoGroup -> {
                             getView().showProgressBar(false);
 
-                            VideoGroup videoGroup = VideoGroup.from(group, continueGroup);
                             getView().updateSection(videoGroup);
                             mBrowseProcessor.process(videoGroup);
 
@@ -1208,11 +1216,32 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
     }
 
-    private void appendLocalHistory(VideoGroup videoGroup) {
-        if (!isHistorySection()) {
-            return;
+    /** A tab preview leaves the active grid, its selection and pagination untouched. */
+    public Observable<VideoGroup> preview(int sectionId) {
+        BrowseSection section = findSectionById(sectionId);
+        if (section == null || !section.isEnabled()) return Observable.empty();
+        Observable<MediaGroup> source;
+        if (sectionId == MediaGroup.TYPE_HISTORY) {
+            source = getSignInService().isSigned() ? getContentService().getHistoryObserve() : Observable.empty();
+        } else if (sectionId == MediaGroup.TYPE_USER_PLAYLISTS) {
+            source = getContentService().getPlaylistsObserve();
+        } else if (sectionId == MediaGroup.TYPE_CHANNEL_UPLOADS) {
+            source = getContentService().getSubscribedChannelsByNewContentObserve();
+        } else return Observable.empty();
+        Observable<VideoGroup> items = source.map(group -> VideoGroup.from(group, section))
+                .concatMap(group -> VideoPages.first(getContentService(), group));
+        if (sectionId == MediaGroup.TYPE_HISTORY) {
+            return items.onErrorResumeNext(Observable.<VideoGroup>empty())
+                    .defaultIfEmpty(VideoGroup.from(section)).doOnNext(this::mergeLocalHistory);
         }
+        return items;
+    }
 
+    private void appendLocalHistory(VideoGroup videoGroup) {
+        if (isHistorySection()) mergeLocalHistory(videoGroup);
+    }
+
+    private void mergeLocalHistory(VideoGroup videoGroup) {
         VideoStateService stateService = VideoStateService.instance(getContext());
 
         if (stateService.isEmpty() || (!stateService.isHistoryBroken() && !videoGroup.isEmpty())) {

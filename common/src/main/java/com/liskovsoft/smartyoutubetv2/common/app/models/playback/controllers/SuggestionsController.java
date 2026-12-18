@@ -19,6 +19,7 @@ import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoPages;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.BasePlayerController;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerConstants;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
@@ -184,14 +185,11 @@ public class SuggestionsController extends BasePlayerController {
             getPlayer().showProgressBar(true);
         }
 
-        MediaGroup mediaGroup = group.getMediaGroup();
-
-        Disposable continueAction = mContentService.continueGroupObserve(mediaGroup)
+        Disposable continueAction = VideoPages.next(mContentService, group)
                 .subscribe(
-                        continueMediaGroup -> {
+                        videoGroup -> {
                             getPlayer().showProgressBar(false);
 
-                            VideoGroup videoGroup = VideoGroup.from(group, continueMediaGroup);
                             getPlayer().updateSuggestions(videoGroup);
                             mBrowseProcessor.process(videoGroup);
 
@@ -285,11 +283,11 @@ public class SuggestionsController extends BasePlayerController {
             result = next;
         } else if (!getVideo().isShuffled &&
                 Helpers.startsWith(getVideo().getPlaylistId(), "RD") &&
-                getVideo().hasNextPlaylist()) {
+                getVideo().hasNextPlaylist() && !Video.isExcluded(getVideo().nextMediaItem)) {
             result = Video.from(getVideo().nextMediaItem);
-        } else if (mNextSectionVideo != null && !getVideo().isShuffled) {
+        } else if (mNextSectionVideo != null && !mNextSectionVideo.isExcluded() && !getVideo().isShuffled) {
             result = mNextSectionVideo;
-        } else if (getVideo().nextMediaItem != null) {
+        } else if (getVideo().nextMediaItem != null && !Video.isExcluded(getVideo().nextMediaItem)) {
             result = Video.from(getVideo().nextMediaItem);
         }
 
@@ -330,7 +328,7 @@ public class SuggestionsController extends BasePlayerController {
                         break;
                     }
 
-                    if (item.hasVideo() && !item.isUpcoming) {
+                    if (item.hasVideo() && !item.isUpcoming && !item.isExcluded()) {
                         previous = item;
                     }
                 }
@@ -405,7 +403,8 @@ public class SuggestionsController extends BasePlayerController {
                 continue;
             }
 
-            if (group != null && !group.isEmpty()) {
+            if (group != null && group.getType() != MediaGroup.TYPE_SHORTS &&
+                    (!group.isEmpty() || group.getNextPageKey() != null)) {
                 VideoGroup videoGroup = VideoGroup.from(group);
 
                 if (TextUtils.isEmpty(videoGroup.getTitle())) {
@@ -418,7 +417,9 @@ public class SuggestionsController extends BasePlayerController {
                 getPlayer().updateSuggestions(videoGroup);
                 mBrowseProcessor.process(videoGroup);
 
-                if (groupIndex == 0) {
+                if (videoGroup.isEmpty()) {
+                    continueGroupIfNeeded(videoGroup);
+                } else if (groupIndex == 0) {
                     focusAndContinueIfNeeded(videoGroup);
                 } else {
                     continueGroupIfNeeded(videoGroup);
@@ -741,7 +742,7 @@ public class SuggestionsController extends BasePlayerController {
         boolean found = false;
 
         for (Video current : videos) {
-            if (found && current.hasVideo() && !current.isUpcoming) {
+            if (found && current.hasVideo() && !current.isUpcoming && !current.isExcluded()) {
                 mNextRetryCount = 0;
                 mNextSectionVideo = current;
                 getPlayer().setNextTitle(mNextSectionVideo);

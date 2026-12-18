@@ -18,6 +18,7 @@ public final class MobileSegmentSeekBar extends SeekBar {
     private OnSeekBarChangeListener listener;
     private boolean tracking, touchChange, cancelled;
     private int originalProgress, pointerId;
+    private float lastX, touchY, targetX;
 
     public MobileSegmentSeekBar(Context c) {
         super(c);
@@ -48,11 +49,19 @@ public final class MobileSegmentSeekBar extends SeekBar {
                 * getProgress() / (float) getMax();
     }
 
-    private void track(float x) {
+    // Pull away from the timeline for finer control. Integrate horizontal movement
+    // so crossing the threshold or lifting the finger never jumps to a new position.
+    boolean isPrecise() { return tracking && touchY < -MobileUi.dp(getContext(), 32); }
+
+    private void track(float x, float y) {
         float width = getWidth() - getPaddingLeft() - getPaddingRight();
         if (width <= 0) return;
+        touchY = y;
+        targetX = Math.max(getPaddingLeft(), Math.min(getWidth() - getPaddingRight(),
+                targetX + (x - lastX) * (isPrecise() ? 0.2f : 1f)));
+        lastX = x;
         touchChange = true;
-        setProgress(Math.round(getMax() * Math.max(0, Math.min(1, (x - getPaddingLeft()) / width))));
+        setProgress(Math.round(getMax() * (targetX - getPaddingLeft()) / width));
         touchChange = false;
     }
 
@@ -64,18 +73,19 @@ public final class MobileSegmentSeekBar extends SeekBar {
                 originalProgress = getProgress();
                 pointerId = event.getPointerId(0);
                 tracking = true;
+                lastX = targetX = event.getX();
                 setPressed(true);
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 if (listener != null) listener.onStartTrackingTouch(this);
-                track(event.getX());
+                track(event.getX(), event.getY());
                 break;
             case MotionEvent.ACTION_MOVE:
                 int index = event.findPointerIndex(pointerId);
-                if (tracking && index >= 0) track(event.getX(index));
+                if (tracking && index >= 0) track(event.getX(index), event.getY(index));
                 break;
             case MotionEvent.ACTION_UP:
                 if (!tracking) return false;
-                track(event.getX());
+                track(event.getX(), event.getY());
                 finishTracking(false);
                 performClick();
                 break;
@@ -109,7 +119,7 @@ public final class MobileSegmentSeekBar extends SeekBar {
     @Override
     protected synchronized void onDraw(Canvas canvas) {
         float left = getPaddingLeft(), right = getWidth() - getPaddingRight();
-        float width = Math.max(0, right - left), y = getHeight() / 2f;
+        float width = Math.max(0, right - left), y = getHeight() - MobileUi.dp(getContext(), 12);
         float half = MobileUi.dp(getContext(), isPressed() ? 3 : 2);
         paint.setColor(isEnabled() ? 0x55ffffff : 0x33ffffff);
         canvas.drawRoundRect(left, y - half, right, y + half, half, half, paint);

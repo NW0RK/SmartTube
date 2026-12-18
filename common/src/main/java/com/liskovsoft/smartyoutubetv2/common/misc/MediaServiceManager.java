@@ -327,7 +327,7 @@ public class MediaServiceManager implements OnAccountChange {
      * Most tiny ui has 8 cards in a row or 24 in grid.
      */
     public boolean shouldContinueTheGroup(Context context, VideoGroup group, boolean isGrid) {
-        if (group == null || group.getMediaGroup() == null) {
+        if (group == null || group.getNextPageKey() == null) {
             return false;
         }
 

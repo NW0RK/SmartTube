@@ -8,19 +8,26 @@ import com.bumptech.glide.Glide;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.BrowseSection;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Presentation of existing account and library destinations; no data requests. */
+/** The activity owns requests and cancels them on navigation or account changes. */
 final class MobileYouView extends LinearLayout {
+    private MobileShelf history, playlists;
+    private TextView historyStatus, playlistStatus;
+    private LinearLayout library;
+    private final boolean signedIn;
+
     MobileYouView(Context context, Account account, List<BrowseSection> sections,
             Runnable accountAction, Consumer<BrowseSection> select) {
         super(context);
+        signedIn = account != null;
         setOrientation(VERTICAL);
         setBackgroundColor(MobileUi.background(context));
-        setPadding(0, MobileUi.dp(context, 16), 0, MobileUi.dp(context, 24));
-        LinearLayout items = this;
+        setPadding(0, 0, 0, MobileUi.dp(context, 24));
         LinearLayout profile = new LinearLayout(context);
         profile.setGravity(Gravity.CENTER_VERTICAL);
         profile.setPaddingRelative(MobileUi.dp(context, 16), MobileUi.dp(context, 8), MobileUi.dp(context, 16), MobileUi.dp(context, 16));
@@ -40,45 +47,101 @@ final class MobileYouView extends LinearLayout {
         Button accountButton = MobileUi.button(context,
                 context.getString(account == null ? R.string.mobile_sign_in : R.string.mobile_switch_account),
                 accountAction);
-        MobileUi.menuControl(accountButton);
         accountButton.setTextSize(14);
-        accountButton.setTextColor(context.getColor(R.color.mobile_text_secondary));
-        identity.addView(accountButton);
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(-2, -2);
+        buttonParams.setMarginStart(MobileUi.dp(context, 12));
+        identity.addView(accountButton, buttonParams);
         profile.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
-        items.addView(profile);
-        LinearLayout shortcuts = MobileUi.column(context);
-        boolean stacked = context.getResources().getConfiguration().screenWidthDp < 360
-                || context.getResources().getConfiguration().fontScale >= 1.8f;
-        shortcuts.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        shortcuts.setGravity(Gravity.CENTER_HORIZONTAL);
-        shortcuts.setPaddingRelative(MobileUi.dp(context, 12), 0, MobileUi.dp(context, 12), MobileUi.dp(context, 8));
+        addView(profile);
+
+        LinearLayout collections = MobileUi.column(context);
         for (int id : new int[]{MediaGroup.TYPE_HISTORY, MediaGroup.TYPE_USER_PLAYLISTS}) {
-            for (BrowseSection s : sections) if (s.getId() == id && s.isEnabled()) {
-                Button shortcut = MobileUi.menuRow(context, s.getTitle(), s.getResId(), () -> select.accept(s));
-                android.graphics.drawable.Drawable icon = shortcut.getCompoundDrawablesRelative()[0];
-                if (icon != null) icon.setBounds(0, 0, MobileUi.dp(context, 20), MobileUi.dp(context, 20));
-                shortcut.setCompoundDrawablesRelative(icon, null, null, null);
-                shortcut.setGravity(Gravity.CENTER);
-                shortcut.setTextSize(14);
-                shortcut.setMinHeight(MobileUi.dp(context, 48));
-                shortcut.setMinimumHeight(MobileUi.dp(context, 48));
-                shortcut.setPaddingRelative(MobileUi.dp(context, 12), MobileUi.dp(context, 10), MobileUi.dp(context, 12), MobileUi.dp(context, 10));
-                shortcut.setCompoundDrawablePadding(MobileUi.dp(context, 8));
-                MobileUi.browseFeedback(shortcut, false);
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
-                params.setMargins(MobileUi.dp(context, 4), MobileUi.dp(context, 4), MobileUi.dp(context, 4), MobileUi.dp(context, 4));
-                shortcuts.addView(shortcut, params);
+            for (BrowseSection section : sections) {
+                if (section.getId() != id || !section.isEnabled()) continue;
+                boolean recent = id == MediaGroup.TYPE_HISTORY;
+                collections.addView(MobileUi.collectionHeading(context, section.getTitle(), R.string.mobile_view_all,
+                        () -> select.accept(section)));
+                MobileShelf shelf = new MobileShelf(context, recent ? R.id.mobile_history_row : R.id.mobile_playlists_row);
+                collections.addView(shelf, new LinearLayout.LayoutParams(-1, -2));
+                TextView status = MobileUi.text(context, "", 14);
+                status.setTextColor(context.getColor(R.color.mobile_text_secondary));
+                status.setVisibility(GONE);
+                collections.addView(status);
+                if (recent) {
+                    history = shelf;
+                    historyStatus = status;
+                } else {
+                    playlists = shelf;
+                    playlistStatus = status;
+                    library = MobileUi.column(context);
+                    collections.addView(library);
+                }
             }
         }
-        if (shortcuts.getChildCount() > 0) items.addView(shortcuts);
-        MobileUi.menuDivider(items);
-        for (BrowseSection s : sections)
-            if (s.isEnabled() && s.getId() != MediaGroup.TYPE_HOME
-                    && s.getId() != MediaGroup.TYPE_SHORTS
-                    && s.getId() != MediaGroup.TYPE_HISTORY
-                    && s.getId() != MediaGroup.TYPE_USER_PLAYLISTS) {
-                if (s.getId() == MediaGroup.TYPE_SETTINGS) MobileUi.menuDivider(items);
-                items.addView(MobileUi.menuRow(context, s.getTitle(), s.getResId(), () -> select.accept(s)));
+        if (collections.getChildCount() > 0) addView(collections);
+        MobileUi.menuDivider(this);
+        for (BrowseSection s : sections) {
+            int id = s.getId();
+            if (!s.isEnabled() || id == MediaGroup.TYPE_HOME || id == MediaGroup.TYPE_SUBSCRIPTIONS
+                    || id == MediaGroup.TYPE_SHORTS || id == MediaGroup.TYPE_HISTORY
+                    || id == MediaGroup.TYPE_USER_PLAYLISTS || id == MediaGroup.TYPE_NOTIFICATIONS) continue;
+            if (id == MediaGroup.TYPE_SETTINGS) MobileUi.menuDivider(this);
+            addView(MobileUi.menuRow(context, s.getTitle(), s.getResId(), () -> select.accept(s)));
+        }
+    }
+
+    boolean hasCollection(int sectionId) {
+        return (sectionId == MediaGroup.TYPE_HISTORY ? history : playlists) != null;
+    }
+
+    void showCollection(int id, VideoGroup group, Consumer<Video> open, Consumer<Video> menu) {
+        if (!hasCollection(id)) return;
+        boolean recent = id == MediaGroup.TYPE_HISTORY;
+        MobileShelf shelf = recent ? history : playlists;
+        TextView status = recent ? historyStatus : playlistStatus;
+        shelf.bind(group, open, menu);
+        status.setOnClickListener(null);
+        status.setClickable(false);
+        status.setText(recent ? R.string.mobile_empty_history : signedIn
+                ? R.string.mobile_empty_playlists : R.string.mobile_sign_in_library);
+        status.setVisibility(shelf.getVisibility() == VISIBLE ? GONE : VISIBLE);
+        if (!recent && signedIn) {
+            library.removeAllViews();
+            libraryLink(group, "WL", R.string.mobile_watch_later, R.drawable.mobile_history, open);
+            libraryLink(group, "LL", R.string.mobile_liked_videos, R.drawable.lb_ic_thumb_up_outline, open);
+        }
+    }
+
+    private void libraryLink(VideoGroup group, String id, int name, int icon, Consumer<Video> open) {
+        String channelId = "VL" + id;
+        // These are the service's account-relative playlist IDs. Prefer its full item,
+        // including any reload key, when the destination appears on the first page.
+        Video fallback = new Video();
+        fallback.channelId = channelId;
+        fallback.title = getContext().getString(name);
+        Video target = fallback;
+        if (group != null && group.getVideos() != null) {
+            for (Video item : group.getVideos()) {
+                if (id.equals(item.getPlaylistId()) || channelId.equals(item.channelId)) {
+                    target = item;
+                    break;
+                }
             }
+        }
+        Video playlist = target;
+        library.addView(MobileUi.menuRow(getContext(), getContext().getString(name), icon, () -> open.accept(playlist)));
+    }
+
+    void collectionError(int id, Runnable retry) {
+        TextView status = id == MediaGroup.TYPE_HISTORY ? historyStatus : playlistStatus;
+        if (status == null) return;
+        status.setVisibility(VISIBLE);
+        status.setText(R.string.mobile_library_retry);
+        status.setMinHeight(MobileUi.dp(getContext(), 48));
+        status.setOnClickListener(v -> {
+            status.setVisibility(GONE);
+            retry.run();
+        });
+        MobileUi.pillTouchFeedback(status);
     }
 }

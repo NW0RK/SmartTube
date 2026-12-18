@@ -674,10 +674,6 @@ public class VideoStateController extends BasePlayerController {
             }
         }
 
-        if (getVideo().isShorts) {
-            newVolume /= 2;
-        }
-
         getPlayer().setVolume(newVolume);
     }
 

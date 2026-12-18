@@ -42,6 +42,13 @@ final class MobilePlayerIcon extends Drawable {
                 c.drawRoundRect(5, 3, 10, 21, 1, 1, paint);
                 c.drawRoundRect(14, 3, 19, 21, 1, 1, paint);
                 break;
+            case "previous":
+            case "next":
+                if ("previous".equals(name)) c.rotate(180, 12, 12);
+                paint.setStyle(Paint.Style.FILL);
+                line(c, 5, 4, 16, 12, 5, 20, 5, 4);
+                c.drawRoundRect(17, 4, 19.5f, 20, 1, 1, paint);
+                break;
             case "down": line(c, 4, 8, 12, 16, 20, 8); break;
             case "chevron-right": line(c, 9, 5, 16, 12, 9, 19); break;
             case "close": line(c, 5, 5, 19, 19); line(c, 19, 5, 5, 19); break;

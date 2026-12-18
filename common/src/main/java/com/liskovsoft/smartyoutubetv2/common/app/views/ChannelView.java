@@ -7,4 +7,5 @@ public interface ChannelView {
     void setPosition(int index);
     void showProgressBar(boolean show);
     void clear();
+    default void sortingUnavailable() {}
 }

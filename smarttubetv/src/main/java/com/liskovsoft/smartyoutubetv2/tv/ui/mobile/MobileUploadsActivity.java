@@ -12,7 +12,6 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 public class MobileUploadsActivity extends MobileActivity implements ChannelUploadsView {
     private ChannelUploadsPresenter presenter;
     private MobileFeedView feed;
-    private android.os.Parcelable pendingScroll;
 
     @Override
     public void onCreate(Bundle state) {
@@ -23,10 +22,10 @@ public class MobileUploadsActivity extends MobileActivity implements ChannelUplo
             presenter.setChannel(
                     com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.fromString(
                             state.getString("channel")));
-            pendingScroll = state.getParcelable("scroll");
         }
         LinearLayout root = MobileUi.column(this);
-        root.addView(MobileUi.toolbar(this, getString(R.string.header_playlists), this::finish));
+        String title = presenter.getChannel() == null ? null : presenter.getChannel().getTitleFull();
+        root.addView(MobileUi.toolbar(this, title == null ? getString(R.string.header_playlists) : title, this::finish));
         feed =
                 new MobileFeedView(
                         this,
@@ -35,6 +34,8 @@ public class MobileUploadsActivity extends MobileActivity implements ChannelUplo
                         presenter::onScrollEnd);
         root.addView(feed, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(new MobileNavigationShell(this, root, MobileNavigationShell.destinations(this)));
+        feed.adapter.omitFirstHeading(true);
+        if (state != null) feed.restorePosition(state.getBundle("scroll"));
         feed.setRetry(presenter::refresh);
         presenter.onViewInitialized();
     }
@@ -42,10 +43,6 @@ public class MobileUploadsActivity extends MobileActivity implements ChannelUplo
     @Override
     public void update(VideoGroup g) {
         feed.update(g);
-        if (pendingScroll != null && !feed.adapter.isEmpty()) {
-            feed.list.getLayoutManager().onRestoreInstanceState(pendingScroll);
-            pendingScroll = null;
-        }
     }
 
     public void setPosition(int i) {
@@ -85,7 +82,7 @@ public class MobileUploadsActivity extends MobileActivity implements ChannelUplo
         super.onSaveInstanceState(state);
         if (presenter.getChannel() != null)
             state.putString("channel", presenter.getChannel().toString());
-        state.putParcelable("scroll", feed.list.getLayoutManager().onSaveInstanceState());
+        state.putBundle("scroll", feed.savePosition());
     }
 
     @Override

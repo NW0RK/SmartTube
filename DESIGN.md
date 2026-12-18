@@ -1,6 +1,6 @@
 ---
 name: NikoTube
-description: Familiar video browsing with NikoTube identity, designed for Android phones.
+description: Dark native Android video browsing and playback for phones and tablets.
 colors:
   background: "#0F0F0F"
   navigation: "#000000"
@@ -12,77 +12,66 @@ colors:
   accent: "#FF0033"
 typography:
   title: {fontFamily: sans-serif-medium, fontSize: 16sp, fontWeight: 500}
-  watch-title: {fontFamily: sans-serif, fontSize: 18sp, fontWeight: 700}
+  watch-title: {fontFamily: sans-serif-condensed, fontSize: 18sp, fontWeight: 700}
   headline: {fontFamily: sans-serif, fontSize: 24sp, fontWeight: 700}
   body: {fontFamily: sans-serif, fontSize: 16sp, fontWeight: 400}
   metadata: {fontFamily: sans-serif, fontSize: 13sp, fontWeight: 400}
   label: {fontFamily: sans-serif, fontSize: 14sp, fontWeight: 400}
-rounded: {thumbnail: 12dp, action: 28dp}
+  navigation: {fontFamily: sans-serif, fontSize: 11sp, fontWeight: 400}
+rounded: {thumbnail: 0dp, panel: 12dp, topic: 10dp, action: 28dp}
 spacing: {small: 8dp, page: 16dp, section: 24dp}
 ---
 
 # NikoTube design system
 
 ## Overview
-Guidance follows [Impeccable’s native Android design workflow](https://github.com/pbakaus/impeccable).
 
-YouTube-first, dark-only, phones first. Content leads; chrome stays quiet. Retain the NikoTube name, supplied orange/red logo, launcher artwork, and red accent. Use familiar YouTube layout and control patterns with native Android interactions.
-
-This is a native Java/View frontend for watching, finding, and organizing videos. Keep its presenter/service contracts, existing destinations, and real metadata. The conceptual architecture article is context, not a requirement to migrate to Compose or add services.
+Use familiar Android YouTube viewing patterns with NikoTube’s supplied orange-red mark, name, launcher art and dark palette. The native Java and XML views share MobileUi controls. Use the existing presenters and services for account, media and playback state.
 
 ## Colors
-The executable palette lives in smarttubetv/src/main/res/values/mobile_browse.xml and mobile.xml. Frontmatter records its design contract; change the resources and this document together.
+
+The executable palette lives in smarttubetv/src/main/res/values/mobile_browse.xml and mobile.xml. Keep this document and .impeccable/design.json in sync with the semantic resources.
 
 | Role | Android resource | Use |
 |---|---|---|
-| Background | mobile_background | Pages and flat content sections |
-| Navigation | mobile_navigation_bottom | OLED black bottom navigation |
-| Surface | mobile_surface | Chips, actions, placeholders, dialogs |
-| Raised surface | mobile_surface_raised | Reserved tonal layer for raised controls |
-| Primary text | mobile_text_primary | Titles and strong labels |
-| Secondary text | mobile_text_secondary | Creator, dates, supporting information |
-| Inverse text | mobile_text_inverse | Text on white Subscribe/selected chips |
-| Accent | mobile_accent | Playback progress, active preferences, semantic emphasis |
+| Background | mobile_background | Pages and space between videos |
+| Navigation | mobile_navigation_bottom | Opaque black bottom bar |
+| Surface | mobile_surface | Metadata, loading placeholders and dialogs |
+| Raised surface | mobile_surface_raised | Topic chips, comment previews and actions |
+| Primary text | mobile_text_primary | Titles, selected labels and Subscribe |
+| Secondary text | mobile_text_secondary | Creator, dates and supporting information |
+| Inverse text | mobile_text_inverse | Text on white controls |
+| Accent | mobile_accent | Playback progress, watched portions and active preferences |
 
-White Subscribe becomes charcoal with white text when subscribed. Navigation selection uses filled icons and primary text. Keep accent coverage restrained. Video scrims and duration badges may use black translucency; menus and comments remain opaque.
+Subscribe changes from white to charcoal when subscribed. Use a translucent black badge over video. Use elevation sparingly for menus, sheets and the floating player.
 
-## Typography
-Use system sans, sp units, and Android font scaling. Feed titles use mobile_title_size (16sp), metadata mobile_meta_size (13sp), watch titles mobile_watch_title_size (18sp), and page headings mobile_heading_size (24sp). Body copy is 16sp; control labels 14sp. Bottom navigation uses centered icons without visible labels; retain descriptive accessibility labels.
+## Typography and accessibility
 
-Feed and recommendation titles truncate after two lines. Creator and statistics remain separate. Wrapping settings labels and descriptions must not truncate. Never lower system font scale to fit a screenshot.
+Respect Android font scaling. Feed titles use 16sp medium and up to two lines. Keep the creator separate from view and publication information at 13sp. Watch titles use 18sp bold condensed type. Page headings are 24sp, body copy 16sp, controls 14sp and tab labels 11sp. Keep full titles available through accessibility and the description sheet. Let settings labels and descriptions wrap.
 
-## Layout
-Use mobile_page_padding (16dp) for page gutters and mobile_space (8dp) for related content. Separate groups by 16–24dp. Preserve 16:9 thumbnails through MobileThumbnailView. Metadata and overflow live below the thumbnail. Avoid additional card wrappers.
+Use 24dp icon artwork inside at least 48dp touch targets. Provide action descriptions, visible focus, selected and disabled states and direction-aware spacing. Use a left-to-right media timeline in either layout direction. Whole-shape highlights follow the corners of the pressed, focused or hovered control.
 
-Remove the persistent browse branding toolbar. Compact phones use Home, History, Search, and You icons; Search moves to bottom navigation so it remains accessible. MobileNavigationShell owns measured clearance, repeated insets, and keyboard visibility. Use an OLED black (#000000) bottom bar. Slide it down on downward user scrolling and restore it upward with interruptible 220ms ease-in/ease-out motion. Animate the reserved clearance with the bar; respect disabled system animations. Remove the top section chip strip. Music, Subscriptions, Playlists, and other enabled sections remain accessible under You. Retain the existing two-column feed at 600dp and above and full-span headings; tablet rail redesign is deferred. Preserve scroll and selected destinations through recreation.
+## Navigation and discovery
 
-Watch starts with the video, without a persistent branding header. In portrait, place the video and overlay controls together 8dp below the safe top edge; omit this gap in fullscreen and PiP. Swipe down at least 96dp in fullscreen to animate out to portrait in 100ms; do not trigger this gesture in PiP. Like and Dislike icons use secondary text color at rest and turn white when selected; the Like count uses the accent color when selected. Player overlay buttons are transparent at rest, with selected-state cues and pressed/focused feedback. Collapse, captions, and settings remain on its overlay. Search is available in More options. Keep existing fullscreen, PiP, comments side-panel, and playback continuity behavior.
+- Home and Subscriptions share a compact NikoTube header with notifications and search. Home topics scroll horizontally and use real service sections. Selected topics have a white fill and dark text.
+- MobileNavigationShell keeps labeled Home, Subscriptions and You tabs visible while scrolling. Reserve the measured bar height plus system insets. Hide the bar while the keyboard is open. Preserve the selected destination and each feed’s visible item and offset.
+- Phone thumbnails are still, full width and 16:9. MobileThumbnailView draws watched progress along the lower edge. The title, available creator avatar, statistics and overflow sit below. Reuse the card for recommendations. At 600dp and above, use two columns with 8dp gutters and full-span headers.
+- Subscriptions pairs a horizontal channel list with recent uploads and a link to manage subscriptions. You shows the active profile, account switching or sign-in, horizontal History and Playlists previews, library destinations and settings.
+- Search uses a rounded field with back, clear and voice controls. Suggestion rows can run the query or copy it for editing. Preserve the draft separately from the submitted search, filters and result position.
+- Channel profiles use the creator’s identity and available imagery. Build content tabs and sorting choices from returned data. Preserve the profile and other tabs while showing search or sorted results.
+- Settings use full-width rows with native switches, radio buttons and checkboxes. MobileAlertDialogTheme scopes dark alerts to mobile.
+- Keep content visible during pagination. Home loads additional pages silently. Show initial placeholders, useful empty states and recovery actions. Skip excluded pages while continuation tokens advance. Never infer a Short from duration alone.
 
-## Elevation & Depth
-Flat by default. Use tonal surfaces for grouping, native dialog/menu elevation only where needed. No decorative shadows or borders around each content section.
+## Watch and mini-player
 
-## Shapes
-12dp corners for thumbnails and content-sized panels. Small action buttons use pill silhouettes. Player video uses square, unclipped corners. Icon hit regions stay at least 48dp with 24dp artwork. Comments retain rounded sheet corners and their existing window geometry.
+Start the full-width video at the safe top edge. Keep the play, previous and next controls centered over the picture. Place the timestamp and fullscreen action above the timeline. Tapping the video toggles controls. Double tapping near either side seeks by the configured interval. Pull above the timeline for fine scrubbing. A hold temporarily sets 2× speed. Pinch in fullscreen to zoom the picture independently of captions and controls.
 
-## Components
-MobileUi owns reusable buttons, icon buttons, navigation, menu rows, input styling, and feedback. Use drawable artwork rather than Unicode symbols. Pressed, focused, and hovered fills must match the resting corner radius across the entire button; never use an expanding circular ripple on text actions. Functional secondary-screen toolbars retain their back/actions; browsing has no branding toolbar.
+Place the title, description affordance, channel, Subscribe, reactions, Share, Save and Download beneath the picture. Use a horizontal action row to retain accessible targets at large text sizes. Show a comment preview when available, followed by chapters and recommendations. Keep descriptions and comments below the measured player in portrait and beside it in landscape. Preserve links, timestamps, close and back actions, and the parent comment position when returning from replies.
 
-- Chips: charcoal idle, white selected with inverse text; preserve service-backed section meaning.
-- Cards: shared browse/recommendation geometry, two-line title, separate metadata, accessible drawable overflow. Clear missing recycled metadata.
-- Search: rounded field with clear/voice controls; vertical, scrollable suggestion rows bounded to half the available viewport. Preserve long press and stale-response protection.
-- You/channel: real account/channel imagery when available; accurate fallback identity. Keep account actions and existing library destinations.
-- Settings: flat, full-width rows with native switches/radio/checkbox controls. MobileAlertDialogTheme scopes dark alerts to mobile.
-- Loading: static initial placeholders; existing rows remain during pagination with inline progress, except Home loads further recommendations silently without a spinner or reserved status space. Errors keep loaded content and expose Retry where supported. Empty search explains how to recover.
-- Description: use the comments-style player sheet below the actual video bottom in portrait and beside the video in landscape. Keep video controls usable, links and timestamps active, and Close/Back dismissal. Other long-text dialogs retain normal presentation.
-- Comments: save the loaded list and scroll offset before opening replies; restore the same position when returning to the parent comments.
-- Feedback: whole-shape pressed highlights, visible focus, selected/disabled state. Like and Subscribe selections use an interruptible 220ms squash-and-return pulse; exiting fullscreen swipes down and fades over 200ms. MobileMotion respects system animation settings for entry, controls, navigation, selection feedback, and fullscreen exit.
+Back or a downward swipe on the portrait video minimizes playback. Fullscreen returns to portrait first. Keep PiP separate from these gestures. Transfer the same service-owned player to a 16:9 floating view above the navigation bar or keyboard. Drag to reposition, pinch or double tap to resize, swipe to either edge to hide, and restore with the edge handle. Tapping the picture expands it. Keep pause, play, close, resize and hide available to accessibility services.
 
-## Do's and Don'ts
-- Do consult this file before changing mobile UI, then inspect the relevant resources and shared helpers.
-- Do update these tokens and .impeccable/design.json with intentional system changes.
-- Do verify 320dp phones, typical phones, 100/150/200% text, RTL, IME, fullscreen, and the retained tablet grid.
-- Do keep TalkBack labels and at least 48dp interactive targets; use wrapping height when labels grow.
-- Do preserve callbacks, nested Back behavior, comment/player interaction, pagination, and playback state.
-- Don't fabricate avatars, subscriber counts, banners, badges, tabs, or unsupported YouTube features.
-- Don't add light mode, new backend services, Google Play dependencies, or a UI-framework migration as visual polish.
-- Don't run the Impeccable HTML/CSS detector against native Java/XML and claim native verification. Inspect emulator/device renders and native tests instead.
+## Motion and verification
+
+MobileMotion follows the system animator setting. Use 200ms for entry, 180ms for controls, 220ms for selection feedback and 100ms for the fullscreen exit. The navigation bar stays stationary during feed scrolling.
+
+Verify 320dp phones, regular phones, tablet grids, RTL, keyboard insets and 100%, 150% and 200% font settings with Android tests and device or emulator captures. Check playback continuity, pagination and restored state. Use real service data for avatars, subscriber counts, comments, badges and tabs. Preserve background audio, notification actions, caption and quality settings, and SponsorBlock preferences.

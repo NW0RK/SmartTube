@@ -73,6 +73,8 @@ public final class Video {
     public boolean isUpcoming;
     public boolean isUnplayable;
     public boolean isShorts;
+    public boolean isPromoted;
+    public String authorImageUrl;
     public boolean isChapter;
     public boolean isMovie;
     public boolean isSubscribed;
@@ -156,6 +158,8 @@ public final class Video {
         video.isLive = item.isLive();
         video.isUpcoming = item.isUpcoming();
         video.isShorts = item.isShorts();
+        video.isPromoted = item.isPromoted();
+        video.authorImageUrl = item.getAuthorImageUrl();
         video.isMovie = item.isMovie();
         video.clickTrackingParams = item.getClickTrackingParams();
         video.durationMs = item.getDurationMs();
@@ -188,6 +192,9 @@ public final class Video {
         video.reloadPageKey = item.getReloadPageKey();
         video.isLive = item.isLive;
         video.isUpcoming = item.isUpcoming;
+        video.isShorts = item.isShorts;
+        video.isPromoted = item.isPromoted;
+        video.authorImageUrl = item.authorImageUrl;
         video.clickTrackingParams = item.clickTrackingParams;
         video.mediaItem = item.mediaItem;
         video.group = item.group;
@@ -442,7 +449,7 @@ public final class Video {
             split = Helpers.appendArray(split, new String[]{null});
         }
 
-        if (split.length != 23) {
+        if (split.length != 23 && split.length != 25) {
             return null;
         }
 
@@ -471,6 +478,10 @@ public final class Video {
         result.isLive = Helpers.parseBoolean(split[20]);
         result.channelGroupId = Helpers.parseStr(split[21]);
         result.searchQuery = Helpers.parseStr(split[22]);
+        if (split.length == 25) {
+            result.isShorts = Helpers.parseBoolean(split[23]);
+            result.isPromoted = Helpers.parseBoolean(split[24]);
+        }
 
         // Reset old type (int)
         if (Helpers.equals(result.channelGroupId, "-1")) {
@@ -485,7 +496,7 @@ public final class Video {
     public String toString() {
         return Helpers.mergeObj(id, category, title, videoId, null, playlistId, channelId, bgImageUrl, cardImageUrl,
                 null, playlistParams, sectionId, getReloadPageKey(), itemType, secondTitle, previewUrl, percentWatched,
-                metadataTitle, metadataSecondTitle, badge, isLive, channelGroupId, searchQuery);
+                metadataTitle, metadataSecondTitle, badge, isLive, channelGroupId, searchQuery, isShorts, isPromoted);
     }
 
     public boolean hasVideo() {
@@ -560,6 +571,48 @@ public final class Video {
 
     public boolean isFullLive() {
         return isLive && startSegmentNum == 0;
+    }
+
+    /** Explicit service markers only. Short running time and video titles aren't format metadata. */
+    public boolean isExcluded() {
+        return !isChapter && (isShorts || isPromoted || excludedBadge(badge));
+    }
+
+    public static boolean isExcluded(MediaItem item) {
+        return item != null && (item.isShorts() || item.isPromoted() || excludedBadge(item.getBadgeText()));
+    }
+
+    // Autoplay endpoints can be bare IDs. The corresponding shelf may carry the only
+    // explicit format or promotion marker, even when that shelf is hidden in the UI.
+    public static boolean isExcluded(MediaItem item, MediaItemMetadata metadata) {
+        if (isExcluded(item)) return true;
+        if (item == null || item.getVideoId() == null || metadata == null) return false;
+        List<MediaGroup> groups = metadata.getSuggestions();
+        if (groups == null) return false;
+        for (MediaGroup group : groups) {
+            if (group == null) continue;
+            List<MediaItem> items = group.getMediaItems();
+            if (items == null) continue;
+            for (MediaItem entry : items) {
+                if (entry != null && item.getVideoId().equals(entry.getVideoId())
+                        && (group.getType() == MediaGroup.TYPE_SHORTS || isExcluded(entry))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean excludedBadge(String badge) {
+        if (badge == null) return false;
+        switch (badge.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "shorts":
+            case "ad":
+            case "advertisement":
+            case "sponsored":
+            case "promoted":
+                return true;
+            default:
+                return false;
+        }
     }
 
     public boolean isEmpty() {
@@ -758,8 +811,9 @@ public final class Video {
             description = metadata.getDescription();
         }
         channelId = metadata.getChannelId();
+        if (metadata.getAuthorImageUrl() != null) authorImageUrl = metadata.getAuthorImageUrl();
         nextMediaItem = findNextVideo(metadata);
-        shuffleMediaItem = metadata.getShuffleVideo();
+        shuffleMediaItem = isExcluded(metadata.getShuffleVideo(), metadata) ? null : metadata.getShuffleVideo();
         playlistInfo = metadata.getPlaylistInfo();
         isSubscribed = metadata.isSubscribed();
         likeCount = metadata.getLikeCount();
@@ -832,6 +886,10 @@ public final class Video {
         video.bgImageUrl = bgImageUrl;
         video.isLive = isLive;
         video.isUpcoming = isUpcoming;
+        video.isShorts = isShorts;
+        video.isPromoted = isPromoted;
+        video.authorImageUrl = authorImageUrl;
+        video.badge = badge;
         video.nextMediaItem = nextMediaItem;
         video.shuffleMediaItem = shuffleMediaItem;
         video.durationMs = durationMs;
@@ -849,16 +907,19 @@ public final class Video {
         }
 
         MediaItem nextVideo = metadata.getNextVideo();
+        if (isExcluded(nextVideo, metadata)) nextVideo = null;
 
         // BUGFIX: player closed after last video from the remote queue
         if (nextVideo == null && isRemote) {
             List<MediaGroup> suggestions = metadata.getSuggestions();
 
-            if (suggestions != null && suggestions.size() > 1) {
+            if (suggestions != null && suggestions.size() > 1 && suggestions.get(1) != null
+                    && suggestions.get(1).getType() != MediaGroup.TYPE_SHORTS) {
                 List<MediaItem> mediaItems = suggestions.get(1).getMediaItems();
                 BlockedChannelData blockedChannelData = BlockedChannelData.instance(GlobalPreferences.context());
                 nextVideo = Helpers.findFirst(mediaItems,
                         item -> {
+                            if (item == null || isExcluded(item)) return false;
                             if (blockedChannelData.isEmpty()) {
                                 return item.getVideoId() != null;
                             }

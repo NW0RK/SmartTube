@@ -62,8 +62,9 @@ public class MobileMenuTest {
         text(view, context().getString(R.string.mobile_sign_in)).performClick();
         assertEquals(1, accountClicks[0]);
         LinearLayout shortcuts = (LinearLayout) view.getChildAt(1);
-        assertEquals(2, shortcuts.getChildCount());
-        assertEquals(LinearLayout.HORIZONTAL, shortcuts.getOrientation());
+        assertTrue(view.hasCollection(MediaGroup.TYPE_HISTORY));
+        assertTrue(view.hasCollection(MediaGroup.TYPE_USER_PLAYLISTS));
+        assertEquals(LinearLayout.VERTICAL, shortcuts.getOrientation());
     }
 
     @Test @Config(sdk = 26, qualifiers = "w320dp-h640dp-port-mdpi")
@@ -108,26 +109,43 @@ public class MobileMenuTest {
     }
 
     @Test @Config(qualifiers = "w411dp-h800dp-port-mdpi")
-    public void shortcutsStayCompactAndSideBySideAt150PercentText() {
+    public void libraryShowsSeparateRowsWithReachableViewAllActionsAt150Percent() {
         Context c = context();
         Configuration config = new Configuration(c.getResources().getConfiguration());
         config.fontScale = 1.5f;
         c = new ContextThemeWrapper(c.createConfigurationContext(config), R.style.MobileTheme);
+        List<Integer> clicked = new ArrayList<>();
         MobileYouView view = new MobileYouView(c, null,
                 Arrays.asList(section(MediaGroup.TYPE_HISTORY, "History"), section(MediaGroup.TYPE_USER_PLAYLISTS, "Playlists")),
-                () -> {}, s -> {});
+                () -> {}, s -> clicked.add(s.getId()));
+        List<com.liskovsoft.smartyoutubetv2.common.app.models.data.Video> videos = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.Video item =
+                    com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from("video-" + i);
+            item.title = "History entry " + i;
+            videos.add(item);
+        }
+        view.showCollection(MediaGroup.TYPE_HISTORY,
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup.from(videos),
+                v -> clicked.add(50), v -> clicked.add(51));
         view.measure(View.MeasureSpec.makeMeasureSpec(411, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST));
         view.layout(0, 0, 411, view.getMeasuredHeight());
-        LinearLayout shortcuts = (LinearLayout) view.getChildAt(1);
-        assertEquals(LinearLayout.HORIZONTAL, shortcuts.getOrientation());
-        for (int i = 0; i < shortcuts.getChildCount(); i++) {
-            Button shortcut = (Button) shortcuts.getChildAt(i);
-            assertTrue(shortcut.getHeight() >= 48);
-            assertTrue(shortcut.getHeight() <= 60);
-            assertEquals(android.view.Gravity.CENTER, shortcut.getGravity());
-            assertTrue(shortcut.getWidth() < 190);
+        HorizontalScrollView shelf = view.findViewById(R.id.mobile_history_row);
+        assertEquals(View.VISIBLE, shelf.getVisibility());
+        LinearLayout items = (LinearLayout) shelf.getChildAt(0);
+        assertTrue(items.getWidth() > shelf.getWidth());
+        items.getChildAt(1).performClick();
+        items.getChildAt(2).performLongClick();
+        for (String title : new String[]{"History", "Playlists"}) {
+            LinearLayout header = (LinearLayout) text(view, title).getParent();
+            Button all = (Button) header.getChildAt(1);
+            assertEquals(c.getString(R.string.mobile_view_all), all.getText());
+            assertTrue(all.getHeight() >= 48);
+            assertTrue(all.getRight() <= 411);
+            all.performClick();
         }
+        assertEquals(Arrays.asList(50, 51, MediaGroup.TYPE_HISTORY, MediaGroup.TYPE_USER_PLAYLISTS), clicked);
     }
 
     @Test public void submenuSwitchRadioAndCheckboxRetainCallbacksAndBack() {
@@ -182,9 +200,10 @@ public class MobileMenuTest {
         View content = org.robolectric.util.ReflectionHelpers.getField(activity, "content");
         assertNotNull(text(content, "Playlists"));
         assertNull(text(content, "History"));
-        // History remains a labeled navigation destination, disabled when unavailable.
-        assertNotNull(text(root, "History"));
-        assertFalse(text(root, "History").isEnabled());
+        assertNull(text(root, "History"));
+        assertNotNull(text(root, "Home"));
+        assertNotNull(text(root, "Subscriptions"));
+        assertFalse(text(root, "Subscriptions").isEnabled());
         assertTrue(org.robolectric.util.ReflectionHelpers.<Boolean>getField(activity, "you"));
         controller.destroy();
     }

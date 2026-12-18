@@ -21,6 +21,7 @@ public final class MobileFeedView extends LinearLayout {
     private boolean busy, completed, failed;
     private boolean paginationIndicatorVisible = true;
     private String emptyText;
+    private android.os.Bundle pendingPosition;
 
     public MobileFeedView(
             Context c, Consumer<Video> click, Consumer<Video> menu, Consumer<Video> more) {
@@ -72,6 +73,11 @@ public final class MobileFeedView extends LinearLayout {
         adapter = new MobileFeedAdapter(click, menu, more);
         list.setAdapter(adapter);
         list.setItemAnimator(null);
+        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override public void onScrollStateChanged(RecyclerView view, int state) {
+                if (state == RecyclerView.SCROLL_STATE_DRAGGING) pendingPosition = null;
+            }
+        });
         resize();
         addView(list, new LayoutParams(-1, 0, 1));
         addView(status, new LayoutParams(-1, 0, 1));
@@ -106,8 +112,37 @@ public final class MobileFeedView extends LinearLayout {
         if (state != null) layout.onRestoreInstanceState(state);
     }
 
+    android.os.Bundle savePosition() {
+        if (pendingPosition != null) return pendingPosition;
+        GridLayoutManager layout = (GridLayoutManager) list.getLayoutManager();
+        int index = layout.findFirstVisibleItemPosition();
+        android.view.View first = layout.findViewByPosition(index);
+        if (first == null || index < 0) return null;
+        android.os.Bundle position = new android.os.Bundle();
+        position.putInt("index", index);
+        position.putInt("offset", layout.getDecoratedTop(first) - list.getPaddingTop());
+        return position;
+    }
+
+    void restorePosition(android.os.Bundle position) {
+        pendingPosition = position;
+        restoreWhenReady();
+    }
+
+    private void restoreWhenReady() {
+        if (pendingPosition == null || adapter.getItemCount() == 0) return;
+        int index = pendingPosition.getInt("index");
+        int last = adapter.getItemCount() - 1;
+        boolean ready = last >= index;
+        // After process recreation the saved item may be several continuations away.
+        ((GridLayoutManager) list.getLayoutManager()).scrollToPositionWithOffset(
+                Math.min(last, index), ready ? pendingPosition.getInt("offset") : 0);
+        if (ready) pendingPosition = null;
+    }
+
     public void update(VideoGroup g) {
         adapter.update(g);
+        restoreWhenReady();
         completed = true;
         failed = false;
         render();
@@ -173,7 +208,7 @@ public final class MobileFeedView extends LinearLayout {
 
     private void render() {
         boolean empty = adapter.isEmpty();
-        boolean visible = busy && (adapter.getItemCount() == 0 || paginationIndicatorVisible)
+        boolean visible = busy && (empty || paginationIndicatorVisible)
                 || failed || empty && completed;
         // Keep header-bearing feeds (watch details and channel banners) visible.
         boolean hasRows = adapter.getItemCount() > 0;
@@ -181,7 +216,7 @@ public final class MobileFeedView extends LinearLayout {
         status.setVisibility(visible ? VISIBLE : GONE);
         status.setLayoutParams(new LayoutParams(-1, hasRows ? -2 : 0, hasRows ? 0 : 1));
         skeleton.setVisibility(busy && !hasRows ? VISIBLE : GONE);
-        progress.setVisibility(busy && hasRows && paginationIndicatorVisible ? VISIBLE : GONE);
+        progress.setVisibility(busy && hasRows && (empty || paginationIndicatorVisible) ? VISIBLE : GONE);
         message.setVisibility(!busy && (failed || empty && completed) ? VISIBLE : GONE);
         if (!failed) message.setText(emptyText);
         if (!failed) retry.setVisibility(GONE);

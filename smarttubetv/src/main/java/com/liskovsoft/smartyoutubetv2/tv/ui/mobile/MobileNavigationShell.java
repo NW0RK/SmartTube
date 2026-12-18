@@ -4,10 +4,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.*;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -30,30 +28,32 @@ final class MobileNavigationShell extends FrameLayout {
     }
     private final View content;
     private final LinearLayout navigation;
-    private final int contentBottom;
-    private final java.util.Map<View, Integer> scrollPadding = new java.util.WeakHashMap<>();
-    private boolean keyboard, scrollHidden;
-    private float hiddenFraction;
-    private android.animation.ValueAnimator navigationAnimator;
-    private final java.util.Set<View> observedScrollers = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    private boolean keyboard;
+    private MobileMiniPlayer mini;
 
     MobileNavigationShell(Context c, View content, LinearLayout navigation) {
         super(c);
         this.content = content;
         this.navigation = navigation;
-        contentBottom = content.getPaddingBottom();
+        setId(R.id.mobile_navigation_shell);
         setBackgroundColor(Color.BLACK);
         addView(content, new LayoutParams(-1, -1));
+        if (content instanceof android.view.ViewGroup) {
+            android.view.ViewGroup children = (android.view.ViewGroup) content;
+            for (int i = 0; i < children.getChildCount(); i++) {
+                if (children.getChildAt(i) instanceof ScrollView)
+                    ((ScrollView) children.getChildAt(i)).setClipToPadding(false);
+            }
+        }
         navigation.setGravity(Gravity.CENTER_VERTICAL);
-        navigation.setPadding(MobileUi.dp(c, 8), 0, MobileUi.dp(c, 8), 0);
+        navigation.setPadding(MobileUi.dp(c, 4), 0, MobileUi.dp(c, 4), 0);
         navigation.setBackgroundColor(c.getColor(R.color.mobile_navigation_bottom));
         if (c instanceof android.app.Activity)
             ((android.app.Activity) c).getWindow().setNavigationBarColor(Color.BLACK);
-        navigation.setMinimumHeight(MobileUi.dp(c, 64));
+        navigation.setMinimumHeight(getResources().getDimensionPixelSize(R.dimen.mobile_nav_min_height));
         navigation.setElevation(0);
         LayoutParams params = new LayoutParams(-1, -2, Gravity.BOTTOM);
         addView(navigation, params);
-        navigation.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateClearance());
         setOnApplyWindowInsetsListener((v, insets) -> {
             int bottom = insets.getSystemWindowInsetBottom();
             if (android.os.Build.VERSION.SDK_INT >= 30)
@@ -67,7 +67,6 @@ final class MobileNavigationShell extends FrameLayout {
         });
         // adjustResize supplies a smaller window on Android 8–10. Hide navigation above the IME.
         getViewTreeObserver().addOnGlobalLayoutListener(() -> {
-            updateClearance();
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 // The decor fits system windows and can consume IME visibility before it reaches us.
                 android.view.WindowInsets window = getRootWindowInsets();
@@ -81,14 +80,10 @@ final class MobileNavigationShell extends FrameLayout {
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        padScrollingContent(content, 0);
         if (!keyboard) measureChildWithMargins(navigation, widthSpec, 0, heightSpec, 0);
-        LayoutParams params = (LayoutParams) content.getLayoutParams();
-        int clearance = keyboard ? 0 : Math.round(navigation.getMeasuredHeight() * (1f - hiddenFraction));
-        if (params.bottomMargin != clearance) {
-            params.bottomMargin = clearance;
-            content.setLayoutParams(params);
-        }
+        int clearance = keyboard ? 0 : navigation.getMeasuredHeight();
+        ((LayoutParams) content.getLayoutParams()).bottomMargin = clearance;
+        if (mini != null) ((LayoutParams) mini.getLayoutParams()).bottomMargin = clearance;
         super.onMeasure(widthSpec, heightSpec);
     }
 
@@ -102,119 +97,37 @@ final class MobileNavigationShell extends FrameLayout {
     void setKeyboardVisible(boolean visible) {
         if (keyboard == visible) return;
         keyboard = visible;
-        if (navigationAnimator != null) navigationAnimator.cancel();
-        hiddenFraction = scrollHidden ? 1f : 0f;
-        navigation.setTranslationY(navigation.getHeight() * hiddenFraction);
-        navigation.setVisibility(visible || scrollHidden ? INVISIBLE : VISIBLE);
-        updateClearance();
+        navigation.setVisibility(visible ? GONE : VISIBLE);
+        requestLayout();
     }
 
-    void revealNavigation() {
-        animateNavigation(false);
+    void resumePlayer() {
+        MobilePlaybackSession session = MobilePlaybackService.activeSession();
+        if (session == null || mini != null && mini.isAttachedTo(session)) return;
+        releasePlayer();
+        mini = new MobileMiniPlayer(getContext(), session);
+        addView(mini, new LayoutParams(-1, -1));
+        session.attachMini(mini);
     }
 
-    void onUserScroll(int dy) {
-        if (dy == 0 || keyboard) return;
-        boolean hide = dy > 0;
-        if (scrollHidden == hide) return;
-        animateNavigation(hide);
-    }
-
-    private void animateNavigation(boolean hide) {
-        scrollHidden = hide;
-        if (navigationAnimator != null) navigationAnimator.cancel();
-        float target = hide ? 1f : 0f;
-        if (keyboard || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            hiddenFraction = target;
-            navigation.setTranslationY(navigation.getHeight() * target);
-            navigation.setVisibility(keyboard || hide ? INVISIBLE : VISIBLE);
-            updateClearance();
-            return;
+    void releasePlayer() {
+        if (mini != null) {
+            mini.detach();
+            removeView(mini);
+            mini = null;
         }
-        navigation.setVisibility(VISIBLE);
-        navigationAnimator = android.animation.ValueAnimator.ofFloat(hiddenFraction, target);
-        navigationAnimator.setDuration(getResources().getInteger(R.integer.mobile_motion_navigation));
-        navigationAnimator.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
-        navigationAnimator.addUpdateListener(animation -> {
-            hiddenFraction = (float) animation.getAnimatedValue();
-            navigation.setTranslationY(navigation.getHeight() * hiddenFraction);
-            navigation.setVisibility(hiddenFraction >= 1f ? INVISIBLE : VISIBLE);
-            updateClearance();
-        });
-        navigationAnimator.start();
     }
 
     @Override protected void onDetachedFromWindow() {
-        if (navigationAnimator != null) navigationAnimator.cancel();
+        releasePlayer();
         super.onDetachedFromWindow();
-    }
-
-    private void updateClearance() {
-        int clearance = keyboard ? 0 : Math.round(navigation.getHeight() * (1f - hiddenFraction));
-        LayoutParams params = (LayoutParams) content.getLayoutParams();
-        if (params.bottomMargin != clearance) {
-            params.bottomMargin = clearance;
-            content.setLayoutParams(params);
-        }
-        padScrollingContent(content, 0);
-        content.setPadding(content.getPaddingLeft(), content.getPaddingTop(), content.getPaddingRight(), contentBottom);
-    }
-
-    private boolean padScrollingContent(View view, int clearance) {
-        if (view instanceof ScrollView || view instanceof androidx.recyclerview.widget.RecyclerView) {
-            if (observedScrollers.add(view)) {
-                if (view instanceof androidx.recyclerview.widget.RecyclerView) {
-                    ((androidx.recyclerview.widget.RecyclerView) view).addOnScrollListener(
-                        new androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
-                            @Override public void onScrolled(@NonNull androidx.recyclerview.widget.RecyclerView list, int dx, int dy) {
-                                if (list.getScrollState() != androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE)
-                                    onUserScroll(dy);
-                            }
-                        });
-                } else {
-                    final boolean[] userScroll = {false};
-                    final Runnable idle = () -> userScroll[0] = false;
-                    view.setOnTouchListener((v, event) -> {
-                        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN
-                                || event.getActionMasked() == android.view.MotionEvent.ACTION_MOVE) {
-                            v.removeCallbacks(idle);
-                            userScroll[0] = true;
-                        } else if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP
-                                || event.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL) {
-                            v.postDelayed(idle, 250);
-                        }
-                        return false;
-                    });
-                    view.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
-                        if (!userScroll[0]) return;
-                        onUserScroll(y - oldY);
-                        v.removeCallbacks(idle);
-                        v.postDelayed(idle, 250);
-                    });
-                }
-            }
-            if (!scrollPadding.containsKey(view)) scrollPadding.put(view, view.getPaddingBottom());
-            view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(),
-                    scrollPadding.get(view) + clearance);
-            ((ViewGroup) view).setClipToPadding(false);
-            return true;
-        }
-        boolean found = false;
-        if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++)
-                found |= padScrollingContent(group.getChildAt(i), clearance);
-        }
-        return found;
     }
 
     static LinearLayout destinations(MobileActivity activity) {
         LinearLayout row = new LinearLayout(activity);
         addDestination(row, activity, R.drawable.icon_home, R.string.header_home, MediaGroup.TYPE_HOME);
-        addDestination(row, activity, R.drawable.mobile_history, R.string.header_history, MediaGroup.TYPE_HISTORY);
-        MobileUi.addNavigation(row, MobileUi.browseNavigation(activity, R.drawable.action_search,
-                activity.getString(R.string.action_search),
-                () -> com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter.instance(activity).startSearch(null)));
+        addDestination(row, activity, R.drawable.mobile_subscriptions, R.string.header_subscriptions,
+                MediaGroup.TYPE_SUBSCRIPTIONS);
         addDestination(row, activity, R.drawable.ic_user, R.string.mobile_you, YOU);
         return row;
     }
@@ -233,21 +146,26 @@ final class MobileNavigationShell extends FrameLayout {
         String url = account == null ? null : account.getAvatarImageUrl();
         if (url == null || url.isEmpty()) {
             Glide.with(button).clear(button);
-            button.setTag(R.id.mobile_navigation_avatar, false);
-            Drawable fallback = button.getContext().getDrawable(R.drawable.mobile_account).mutate();
-            fallback.setBounds(0, 0, MobileUi.dp(button.getContext(), 24), MobileUi.dp(button.getContext(), 24));
-            MobileUi.navigationIcon(button, fallback);
-            MobileUi.navigationState(button, button.isSelected());
+            fallbackAvatar(button);
             return;
         }
         Glide.with(button).load(url).circleCrop().into(new CustomViewTarget<Button, Drawable>(button) {
             @Override public void onResourceReady(@NonNull Drawable drawable, @Nullable Transition<? super Drawable> transition) {
                 button.setTag(R.id.mobile_navigation_avatar, true);
-                drawable.setBounds(0, 0, MobileUi.dp(button.getContext(), 24), MobileUi.dp(button.getContext(), 24));
-                MobileUi.navigationIcon(button, drawable);
+                android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+                ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                ring.setStroke(MobileUi.dp(button.getContext(), 2), Color.WHITE);
+                android.graphics.drawable.StateListDrawable outline = new android.graphics.drawable.StateListDrawable();
+                outline.addState(new int[]{android.R.attr.state_selected}, ring);
+                MobileUi.navigationIcon(button, new android.graphics.drawable.LayerDrawable(new Drawable[]{drawable, outline}));
             }
-            @Override protected void onResourceCleared(@Nullable Drawable placeholder) { }
-            @Override public void onLoadFailed(@Nullable Drawable error) { }
+            @Override protected void onResourceCleared(@Nullable Drawable placeholder) { fallbackAvatar(button); }
+            @Override public void onLoadFailed(@Nullable Drawable error) { fallbackAvatar(button); }
         });
+    }
+
+    private static void fallbackAvatar(Button button) {
+        button.setTag(R.id.mobile_navigation_avatar, false);
+        MobileUi.navigationState(button, button.isSelected());
     }
 }

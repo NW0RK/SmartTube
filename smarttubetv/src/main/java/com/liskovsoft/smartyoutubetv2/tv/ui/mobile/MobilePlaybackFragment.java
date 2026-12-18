@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.mobile;
 
+import static com.liskovsoft.smartyoutubetv2.tv.ui.mobile.MobileUi.clock;
+
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.*;
@@ -15,6 +17,7 @@ import com.github.vkay94.dtpv.DoubleTapPlayerAdapter;
 import com.github.vkay94.dtpv.DoubleTapPlayerView;
 import com.github.vkay94.dtpv.youtube.YouTubeOverlay;
 import com.google.android.exoplayer2.Player;
+import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.*;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.*;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
@@ -43,13 +46,19 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
     private int activeChapter = -1;
     private boolean suggestionsRequested;
     private ImageView avatar, preview, poster;
-    private Button play, fullscreen;
+    private Button play, fullscreen, minimize;
+    private LinearLayout commentContent;
+    private TextView commentText;
+    private ImageView commentAvatar;
+    private boolean liveChat;
     private MobileSegmentSeekBar seek;
     private ProgressBar buffering;
     private MobileBufferingIndicator bufferingIndicator;
     private boolean progressRequested;
     private YouTubeOverlay overlay;
     private DoubleTapPlayerAdapter taps;
+    private MobileWatchGestures gestures;
+    private TextView gestureHint;
     private StoryboardManager storyboard;
     private DebugInfoManager debugManager;
     private final Map<Integer, Action> actions = new LinkedHashMap<>();
@@ -62,6 +71,7 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
     private String restoredId;
     private Video restoredVideo;
     private long restoredPosition;
+    private Bundle restoredWatchPosition;
     private final Runnable update =
             new Runnable() {
                 public void run() {
@@ -74,10 +84,15 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
                         seek.setSecondaryProgress(duration > 0 && mPlayer != null
                                 ? (int) Math.min(10000, Math.max(0, mPlayer.getBufferedPosition()) * 10000 / duration) : 0);
                     }
-                    setIcon(play, getPlayWhenReady() ? "pause" : "play", 30);
+                    boolean playing = getPlayWhenReady();
+                    if (!Objects.equals(play.getTag(), playing)) {
+                        play.setTag(playing);
+                        setIcon(play, playing ? "pause" : "play", 32);
+                        play.setContentDescription(getString(playing ? R.string.mobile_mini_pause : R.string.mobile_mini_play));
+                    }
                     root.setKeepScreenOn(isPlaying() && !isInPIPMode());
                     overlay.seekSeconds(getPlayerData().getSeekIncrementMs() / 1000);
-                    if (isPlaying()) poster.setVisibility(View.GONE);
+                    if (mPlayer != null && mPlayer.getPlaybackState() == Player.STATE_READY) poster.setVisibility(View.GONE);
                     if (!dragging) seek.setEnabled(duration > 0 && mPlayer != null && mPlayer.isCurrentWindowSeekable());
                     updateBufferingIndicator();
                     updateChapterSelection();
@@ -92,6 +107,7 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
             restoredVideo = Video.fromString(state.getString("videoData"));
             restoredId = restoredVideo == null ? state.getString("video") : restoredVideo.videoId;
             restoredPosition = state.getLong("position");
+            restoredWatchPosition = state.getBundle("watchPosition");
         }
         initActions();
     }
@@ -207,9 +223,64 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         MobilePlayerIcon icon = new MobilePlayerIcon(name);
         int size = MobileUi.dp(requireContext(), 22);
         icon.setBounds(0, 0, size, size);
-        button.setCompoundDrawables(icon, null, null, null);
+        button.setCompoundDrawablesRelative(icon, null, null, null);
         button.setCompoundDrawablePadding(MobileUi.dp(requireContext(), 8));
-        MobileUi.browseFeedback(button, true);
+        button.setPaddingRelative(MobileUi.dp(requireContext(), 12), MobileUi.dp(requireContext(), 6),
+                MobileUi.dp(requireContext(), 12), MobileUi.dp(requireContext(), 6));
+        button.setBackground(MobileUi.shapeStates(requireContext(), requireContext().getColor(R.color.mobile_surface_raised),
+                requireContext().getColor(R.color.mobile_surface), true, 32));
+    }
+
+    private void addCommentsCard() {
+        android.content.Context c = requireContext();
+        LinearLayout card = MobileUi.column(c);
+        MobileUi.browseFeedback(card, false);
+        Button comments = actionButton(card, R.id.action_chat, getString(R.string.mobile_watch_comments));
+        comments.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        comments.setTypeface(null, android.graphics.Typeface.BOLD);
+        comments.setBackgroundColor(Color.TRANSPARENT);
+        comments.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        comments.setPaddingRelative(MobileUi.dp(c, 12), MobileUi.dp(c, 4), MobileUi.dp(c, 12), MobileUi.dp(c, 4));
+        MobilePlayerIcon arrow = new MobilePlayerIcon("down");
+        arrow.setBounds(0, 0, MobileUi.dp(c, 18), MobileUi.dp(c, 18));
+        comments.setCompoundDrawablesRelative(null, null, arrow, null);
+        commentContent = new LinearLayout(c);
+        commentContent.setPaddingRelative(MobileUi.dp(c, 12), 0, MobileUi.dp(c, 12), MobileUi.dp(c, 12));
+        commentAvatar = new ImageView(c);
+        commentAvatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        commentContent.addView(commentAvatar, new LinearLayout.LayoutParams(MobileUi.dp(c, 28), MobileUi.dp(c, 28)));
+        commentText = MobileUi.text(c, "", 14);
+        commentText.setMaxLines(2);
+        commentText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        commentText.setIncludeFontPadding(false);
+        commentContent.addView(commentText, new LinearLayout.LayoutParams(0, -2, 1));
+        commentContent.setVisibility(View.GONE);
+        card.addView(commentContent);
+        card.setOnClickListener(v -> comments.performClick());
+        card.setOnLongClickListener(v -> comments.performLongClick());
+        comments.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
+        layout.setMargins(MobileUi.dp(c, 12), MobileUi.dp(c, 4), MobileUi.dp(c, 12), MobileUi.dp(c, 12));
+        details.addView(card, layout);
+        setCommentPreview(null, false);
+    }
+
+    void setCommentPreview(CommentItem item, boolean live) {
+        liveChat = live;
+        if (commentContent == null) return;
+        Button button = buttons.get(R.id.action_chat);
+        String label = getString(live ? R.string.mobile_live_chat : R.string.mobile_watch_comments);
+        button.setText(label);
+        String message = item == null ? null : item.getMessage();
+        boolean show = !live && !android.text.TextUtils.isEmpty(message);
+        ((View) button.getParent()).setContentDescription(show ? label + ", " + message : label);
+        commentContent.setVisibility(show ? View.VISIBLE : View.GONE);
+        commentText.setText(message);
+        boolean photo = show && !android.text.TextUtils.isEmpty(item.getAuthorPhoto());
+        commentText.setPaddingRelative(photo ? MobileUi.dp(requireContext(), 8) : 0, 0, 0, 0);
+        commentAvatar.setVisibility(photo ? View.VISIBLE : View.GONE);
+        if (photo) Glide.with(this).asBitmap().load(item.getAuthorPhoto()).circleCrop().into(commentAvatar);
+        else if (isAdded()) Glide.with(this).clear(commentAvatar);
     }
 
     private void updateChapterSelection() {
@@ -253,9 +324,9 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         stage.addView(controls, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout top = new LinearLayout(requireContext());
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPaddingRelative(MobileUi.dp(requireContext(), 16), MobileUi.dp(requireContext(), 4),
-                MobileUi.dp(requireContext(), 16), MobileUi.dp(requireContext(), 4));
-        top.addView(iconButton("down", "Close player", () -> requireActivity().onBackPressed()));
+        top.setPaddingRelative(0, 0, MobileUi.dp(requireContext(), 4), 0);
+        minimize = iconButton("down", getString(R.string.mobile_minimize), () -> requireActivity().onBackPressed());
+        top.addView(minimize);
         top.addView(new View(requireContext()), new LinearLayout.LayoutParams(0, 1, 1));
         Button captions = actionButton(top, R.id.lb_control_closed_captioning, "CC");
         MobileUi.playerFeedback(captions);
@@ -265,7 +336,9 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         captionParams.setMarginEnd(MobileUi.dp(requireContext(), 8));
         captions.setLayoutParams(captionParams);
         captions.setTypeface(null, android.graphics.Typeface.BOLD);
-        Button settings = iconButton("settings", "Playback settings", this::settings);
+        captions.setTextSize(12);
+        captions.setContentDescription(getString(R.string.mobile_watch_cc_on));
+        Button settings = iconButton("settings", getString(R.string.mobile_watch_options), this::settings);
         top.addView(settings);
         controls.addView(top, new FrameLayout.LayoutParams(-1, MobileUi.dp(requireContext(), 56), Gravity.TOP));
         play =
@@ -279,15 +352,28 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
                         });
         play.setContentDescription(getString(R.string.mobile_play_pause));
         setIcon(play, "play", 30);
-        MobileUi.playerFeedback(play);
-        controls.addView(play, new FrameLayout.LayoutParams(
-                MobileUi.dp(requireContext(), 56), MobileUi.dp(requireContext(), 56), Gravity.CENTER));
+        play.setBackground(MobileUi.shapeStates(requireContext(), 0x77000000, 0, false, 28));
+        LinearLayout transport = new LinearLayout(requireContext());
+        transport.setGravity(Gravity.CENTER);
+        Button previous = iconButton("previous", getString(R.string.mobile_watch_previous), mPlaybackPresenter::onPreviousClicked);
+        Button next = iconButton("next", getString(R.string.mobile_watch_next), mPlaybackPresenter::onNextClicked);
+        for (Button control : new Button[]{previous, next}) {
+            control.setBackground(new android.graphics.drawable.InsetDrawable(
+                    MobileUi.shapeStates(requireContext(), 0x77000000, 0, false, 24), MobileUi.dp(requireContext(), 4)));
+        }
+        transport.addView(previous);
+        LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(
+                MobileUi.dp(requireContext(), 56), MobileUi.dp(requireContext(), 56));
+        playParams.setMargins(MobileUi.dp(requireContext(), 16), 0, MobileUi.dp(requireContext(), 16), 0);
+        transport.addView(play, playParams);
+        transport.addView(next);
+        controls.addView(transport, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         LinearLayout bottom = new LinearLayout(requireContext());
         bottom.setGravity(Gravity.CENTER_VERTICAL);
-        bottom.setPaddingRelative(MobileUi.dp(requireContext(), 16), 0,
-                MobileUi.dp(requireContext(), 16), 0);
+        bottom.setPaddingRelative(MobileUi.dp(requireContext(), 12), 0, MobileUi.dp(requireContext(), 4), 0);
         time = MobileUi.text(requireContext(), "0:00 / 0:00", 12);
         time.setSingleLine(true);
+        time.setPadding(0, 0, 0, 0);
         time.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         bottom.addView(time, new LinearLayout.LayoutParams(0, -2, 1));
         fullscreen =
@@ -301,16 +387,16 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         bottom.addView(fullscreen, new LinearLayout.LayoutParams(
                 MobileUi.dp(requireContext(), 48), MobileUi.dp(requireContext(), 48)));
         seek = new MobileSegmentSeekBar(requireContext());
-        seek.setContentDescription("Video position");
+        seek.setContentDescription(getString(R.string.mobile_seek_position));
         seek.setEnabled(false);
-        LinearLayout footer = new LinearLayout(requireContext());
-        footer.setOrientation(LinearLayout.VERTICAL);
-        footer.addView(seek, new LinearLayout.LayoutParams(-1, MobileUi.dp(requireContext(), 48)));
-        footer.addView(bottom, new LinearLayout.LayoutParams(-1, MobileUi.dp(requireContext(), 48)));
-        controls.addView(footer, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        FrameLayout footer = new FrameLayout(requireContext());
+        int target = getResources().getDimensionPixelSize(R.dimen.mobile_touch_target);
+        footer.addView(seek, new FrameLayout.LayoutParams(-1, target, Gravity.BOTTOM));
+        footer.addView(bottom, new FrameLayout.LayoutParams(-1, target, Gravity.TOP));
+        controls.addView(footer, new FrameLayout.LayoutParams(-1, MobileUi.dp(requireContext(), 68), Gravity.BOTTOM));
         buffering = new ProgressBar(requireContext());
         buffering.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-        buffering.setContentDescription("Buffering video");
+        buffering.setContentDescription(getString(R.string.mobile_watch_buffering));
         bufferingIndicator = new MobileBufferingIndicator(buffering, handler);
         stage.addView(
                 buffering,
@@ -341,95 +427,113 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         seekPreview.addView(seekTitle, new LinearLayout.LayoutParams(-1, -2));
         stage.addView(seekPreview, new FrameLayout.LayoutParams(MobileUi.dp(requireContext(), 104), -2));
         seekPreview.setVisibility(View.GONE);
+        gestureHint = MobileUi.text(requireContext(), "", 14);
+        gestureHint.setBackground(round(0xcc000000, 28));
+        int pad = MobileUi.dp(requireContext(), 8);
+        gestureHint.setPadding(pad * 2, pad, pad * 2, pad);
+        gestureHint.setVisibility(View.GONE);
+        gestureHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        hintParams.topMargin = pad * 2;
+        stage.addView(gestureHint, hintParams);
         debug = new FrameLayout(requireContext());
         stage.addView(debug, new FrameLayout.LayoutParams(-1, -1));
         details = MobileUi.column(requireContext());
         details.setBackgroundColor(MobileUi.background(requireContext()));
         title = MobileUi.text(requireContext(), "", 18);
         title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, getResources().getDimension(R.dimen.mobile_watch_title_size));
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setTypeface(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD));
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setPaddingRelative(MobileUi.dp(requireContext(), 12), MobileUi.dp(requireContext(), 10),
+                MobileUi.dp(requireContext(), 12), 0);
+        title.setIncludeFontPadding(false);
         LinearLayout information = MobileUi.column(requireContext());
-        information.setBackgroundColor(Color.TRANSPARENT);
+        MobileUi.pillTouchFeedback(information);
         information.setOnClickListener(v -> action(R.id.action_info));
-        title.setOnClickListener(v -> action(R.id.action_info));
-        information.addView(title);
+        information.setTooltipText(getString(R.string.mobile_watch_description));
+        information.setMinimumHeight(MobileUi.dp(requireContext(), 48));
+        information.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout metadata = new LinearLayout(requireContext());
+        metadata.setGravity(Gravity.CENTER_VERTICAL);
         meta = MobileUi.text(requireContext(), "", 13);
         meta.setTextColor(requireContext().getColor(R.color.mobile_text_secondary));
-        meta.setPadding(MobileUi.dp(requireContext(), 16), 0, MobileUi.dp(requireContext(), 16), MobileUi.dp(requireContext(), 12));
-        meta.setOnClickListener(v -> action(R.id.action_info));
-        information.addView(meta);
-        LinearLayout.LayoutParams informationParams = new LinearLayout.LayoutParams(-1, -2);
-        informationParams.setMargins(0, MobileUi.dp(requireContext(), 8), 0, MobileUi.dp(requireContext(), 8));
-        details.addView(information, informationParams);
+        meta.setPaddingRelative(MobileUi.dp(requireContext(), 12), MobileUi.dp(requireContext(), 4), 0, 0);
+        meta.setMaxLines(2);
+        meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        metadata.addView(meta, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView more = MobileUi.text(requireContext(), getString(R.string.mobile_watch_more), 13);
+        more.setTypeface(null, android.graphics.Typeface.BOLD);
+        more.setPaddingRelative(MobileUi.dp(requireContext(), 6), MobileUi.dp(requireContext(), 4),
+                MobileUi.dp(requireContext(), 12), 0);
+        metadata.addView(more);
+        information.addView(metadata);
+        details.addView(information, new LinearLayout.LayoutParams(-1, -2));
+
         LinearLayout channel = new LinearLayout(requireContext());
         channel.setGravity(Gravity.CENTER_VERTICAL);
-        channel.setPadding(0, MobileUi.dp(requireContext(), 8), 0, MobileUi.dp(requireContext(), 8));
-        channel.setBackgroundColor(Color.TRANSPARENT);
         avatar = new ImageView(requireContext());
-        channel.addView(
-                avatar,
-                new LinearLayout.LayoutParams(
-                        MobileUi.dp(requireContext(), 48), MobileUi.dp(requireContext(), 48)));
-        Button author = actionButton(channel, R.id.action_channel, "Channel");
+        avatar.setPadding(MobileUi.dp(requireContext(), 6), MobileUi.dp(requireContext(), 6),
+                MobileUi.dp(requireContext(), 6), MobileUi.dp(requireContext(), 6));
+        avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        channel.addView(avatar, new LinearLayout.LayoutParams(target, target));
+        Button author = actionButton(channel, R.id.action_channel, "");
         MobileUi.pillTouchFeedback(author);
         author.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         author.setTypeface(null, android.graphics.Typeface.BOLD);
-        author.setMaxLines(1);
+        author.setPaddingRelative(MobileUi.dp(requireContext(), 4), MobileUi.dp(requireContext(), 4),
+                MobileUi.dp(requireContext(), 8), MobileUi.dp(requireContext(), 4));
+        author.setMaxLines(2);
         author.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        author.setLayoutParams(
-                new LinearLayout.LayoutParams(0, MobileUi.dp(requireContext(), 48), 1));
+        author.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         avatar.setOnClickListener(v -> action(R.id.action_channel));
-        Button subscribe = actionButton(channel, R.id.action_subscribe, "Subscribe");
+        Button subscribe = actionButton(channel, R.id.action_subscribe, getString(R.string.action_subscribe));
         MobileUi.subscriptionFeedback(subscribe);
-
-        LinearLayout.LayoutParams channelParams = new LinearLayout.LayoutParams(-1, -2);
-        channelParams.setMargins(MobileUi.dp(requireContext(), 16), 0, MobileUi.dp(requireContext(), 16), MobileUi.dp(requireContext(), 8));
-        details.addView(channel, channelParams);
+        subscribe.setMaxWidth(MobileUi.dp(requireContext(), 172));
+        subscribe.setPaddingRelative(MobileUi.dp(requireContext(), 12), MobileUi.dp(requireContext(), 8),
+                MobileUi.dp(requireContext(), 12), MobileUi.dp(requireContext(), 8));
+        channel.setPaddingRelative(MobileUi.dp(requireContext(), 6), 0, MobileUi.dp(requireContext(), 8), 0);
+        details.addView(channel, new LinearLayout.LayoutParams(-1, -2));
         HorizontalScrollView strip = new HorizontalScrollView(requireContext());
         strip.setHorizontalScrollBarEnabled(false);
-        strip.setPadding(MobileUi.dp(requireContext(), 12), 0, MobileUi.dp(requireContext(), 12), MobileUi.dp(requireContext(), 8));
+        strip.setClipToPadding(false);
+        strip.setPadding(MobileUi.dp(requireContext(), 8), 0, MobileUi.dp(requireContext(), 8), MobileUi.dp(requireContext(), 4));
         LinearLayout row = new LinearLayout(requireContext());
+        row.setGravity(Gravity.CENTER_VERTICAL);
         strip.addView(row);
         details.addView(strip);
         LinearLayout reactions = new LinearLayout(requireContext());
         reactions.setGravity(Gravity.CENTER_VERTICAL);
         reactions.setBackground(MobileUi.pillSurface(requireContext()));
         reactions.setClipToOutline(true);
-        LinearLayout.LayoutParams reactionParams = new LinearLayout.LayoutParams(-2, MobileUi.dp(requireContext(), 48));
-        reactionParams.setMargins(MobileUi.dp(requireContext(), 4), MobileUi.dp(requireContext(), 4), MobileUi.dp(requireContext(), 4), MobileUi.dp(requireContext(), 4));
+        LinearLayout.LayoutParams reactionParams = new LinearLayout.LayoutParams(-2, -2);
+        reactionParams.setMargins(MobileUi.dp(requireContext(), 4), 0, MobileUi.dp(requireContext(), 4), 0);
         row.addView(reactions, reactionParams);
         Button like = actionButton(reactions, R.id.action_thumbs_up, getString(R.string.action_like));
         decorate(like, "like");
         MobileUi.pillTouchFeedback(like);
-        like.setLayoutParams(new LinearLayout.LayoutParams(-2, -1));
+        like.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
         View divider = new View(requireContext());
         divider.setBackgroundColor(requireContext().getColor(R.color.mobile_divider));
         reactions.addView(divider, new LinearLayout.LayoutParams(MobileUi.dp(requireContext(), 1), MobileUi.dp(requireContext(), 24)));
         Button dislike = actionButton(reactions, R.id.action_thumbs_down, "");
-        dislike.setContentDescription("Dislike");
+        dislike.setContentDescription(getString(R.string.mobile_watch_dislike));
         MobileUi.pillTouchFeedback(dislike);
-        dislike.setLayoutParams(new LinearLayout.LayoutParams(MobileUi.dp(requireContext(), 48), -1));
+        dislike.setLayoutParams(new LinearLayout.LayoutParams(target, target));
         setIcon(dislike, "dislike", 22);
-        decorate(actionButton(row, R.id.action_share, "Share"), "share");
+        decorate(actionButton(row, R.id.action_share, getString(R.string.mobile_watch_share)), "share");
+        decorate(actionButton(row, R.id.action_playlist_add, getString(R.string.mobile_watch_save)), "save");
         Button download = MobileUi.button(requireContext(), getString(R.string.mobile_download),
                 () -> MobileDownload.open(requireContext(), getVideo() == null ? null : getVideo().videoId));
         decorate(download, "download");
         MobileUi.addButton(row, download);
-        decorate(actionButton(row, R.id.action_playlist_add, "Save"), "save");
-        MobileUi.addButton(
-                row,
-                MobileUi.browseButton(
-                        requireContext(), getString(R.string.mobile_more), this::playbackOptions));
+        Button extra = iconButton("more", getString(R.string.mobile_more), this::playbackOptions);
+        row.addView(extra);
+        addCommentsCard();
         chapters = MobileUi.column(requireContext());
         chapters.setBackgroundColor(Color.TRANSPARENT);
         chapters.setVisibility(View.GONE);
         details.addView(chapters);
-        Button comments = actionButton(details, R.id.action_chat, getString(R.string.mobile_watch_comments));
-        comments.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        MobileUi.browseFeedback(comments, false);
-        LinearLayout.LayoutParams commentCard = new LinearLayout.LayoutParams(-1, MobileUi.dp(requireContext(), 52));
-        commentCard.setMargins(MobileUi.dp(requireContext(), 16), 0, MobileUi.dp(requireContext(), 16), MobileUi.dp(requireContext(), 12));
-        comments.setLayoutParams(commentCard);
         chatList = MobileUi.column(requireContext());
         chatList.setVisibility(View.GONE);
         details.addView(chatList);
@@ -442,8 +546,8 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
                         mPlaybackPresenter::onSuggestionItemClicked,
                         mPlaybackPresenter::onSuggestionItemLongClicked,
                         mPlaybackPresenter::onScrollEnd);
+        suggestions.adapter.omitFirstHeading(true);
         suggestions.adapter.setHeader(details);
-        suggestions.adapter.setCompactCards(true);
         suggestions.setBackgroundColor(MobileUi.background(requireContext()));
         root.addView(suggestions, new LinearLayout.LayoutParams(-1, 0, 1));
         storyboard = new StoryboardManager(requireContext());
@@ -490,12 +594,15 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
     }
 
     private void setupTaps() {
+        if (gestures != null) gestures.cancel();
+        if (taps != null) taps.controller(null).onSingleTap(null);
         taps = new DoubleTapPlayerAdapter(stage);
-        taps.onSingleTap(
-                event -> {
-                    showControls(!isControlsShown());
-                    mPlaybackPresenter.onTickle();
-                });
+        surface.setOnClickListener(v -> {
+            showControls(!isControlsShown());
+            mPlaybackPresenter.onTickle();
+        });
+        surface.setContentDescription(getString(R.string.mobile_player_controls));
+        taps.onSingleTap(event -> surface.performClick());
         taps.controller(overlay);
         overlay.player(mPlayer)
                 .playerView(taps)
@@ -519,11 +626,9 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
                                 return x > v.getPlayerWidth() / 2f;
                             }
                         });
-        surface.setOnTouchListener(
-                (v, event) -> {
-                    taps.onTouchEvent(event);
-                    return true;
-                });
+        gestures = new MobileWatchGestures(playbackSession(), gestureHint, taps);
+        gestures.fullscreen(((MobilePlaybackActivity) requireActivity()).isFullscreen() && !isInPIPMode());
+        surface.setOnTouchListener(gestures);
     }
 
     private void setupSeek() {
@@ -558,7 +663,8 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
                             }
                             return;
                         }
-                        seekTitle.setText(clock(position));
+                        seekTitle.setText(seek.isPrecise()
+                                ? getString(R.string.mobile_precise_seek, clock(position)) : clock(position));
                         showSeekPreview();
                         long[] positions = storyboard.getSeekPositions();
                         if (positions != null && positions.length > 0) {
@@ -618,13 +724,6 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         seekPreview.requestLayout();
     }
 
-    private static String clock(long ms) {
-        long s = Math.max(0, ms) / 1000;
-        return s >= 3600
-                ? String.format(Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
-                : String.format(Locale.US, "%d:%02d", s / 60, s % 60);
-    }
-
     private void toggleCaptions() {
         List<FormatItem> formats = getSubtitleFormats();
         if (formats == null) return;
@@ -652,7 +751,7 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
                         getVideoFormats(),
                         option -> {
                             FormatItem format = UiOptionItem.toFormat(option);
-                            setFormat(format);
+                            selectUserFormat(format);
                             if (getPlayerData().getFormat(FormatItem.TYPE_VIDEO).isPreset()) {
                                 getPlayerData().setTempVideoFormat(format);
                             } else {
@@ -707,8 +806,7 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         if (controls == null || getActivity() == null) return;
         boolean full = ((MobilePlaybackActivity) getActivity()).isFullscreen() && !isInPIPMode();
         int side = 0, top = 0;
-        // Keep the watch-page footer clear of the rounded bottom edge.
-        int bottom = isInPIPMode() ? 0 : MobileUi.dp(requireContext(), 8);
+        int bottom = 0;
         if (full) {
             side = top = bottom = MobileUi.dp(requireContext(), 8);
             if (Build.VERSION.SDK_INT >= 28 && insets != null && insets.getDisplayCutout() != null) {
@@ -738,6 +836,12 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         resize();
     }
 
+    boolean canSwipeDown(float x, float y) {
+        android.graphics.Rect bounds = new android.graphics.Rect();
+        return stage != null && stage.getGlobalVisibleRect(bounds) && bounds.contains((int) x, (int) y)
+                && !(seek.isEnabled() && seek.getGlobalVisibleRect(bounds) && bounds.contains((int) x, (int) y));
+    }
+
     int getVideoBottomOnScreen() {
         if (stage == null || stage.getHeight() == 0) return 0;
         int[] position = new int[2];
@@ -748,18 +852,13 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
     public void resize() {
         if (stage == null || getActivity() == null) return;
         boolean full = ((MobilePlaybackActivity) getActivity()).isFullscreen() || isInPIPMode();
-        stage.setClipToOutline(!full);
-        // Leave the enlarged timeline touch area clear on short portrait video frames.
-        play.setTranslationY(root.getWidth() * 9 / 16 < MobileUi.dp(requireContext(), 260) && !full
-                ? -MobileUi.dp(requireContext(), 24) : 0);
+        if (gestures != null) gestures.fullscreen(full && !isInPIPMode());
+        minimize.setContentDescription(getString(full ? R.string.mobile_exit_fullscreen : R.string.mobile_minimize));
 
         suggestions.setVisibility(full ? View.GONE : View.VISIBLE);
         LinearLayout.LayoutParams stageParams = new LinearLayout.LayoutParams(
                         full && commentsPanelWidth > 0 ? Math.max(1, root.getWidth() - commentsPanelWidth) : -1,
                         full ? 0 : Math.max(1, root.getWidth()) * 9 / 16, full ? 1 : 0);
-        stageParams.topMargin = !full && getResources().getConfiguration().orientation
-                == Configuration.ORIENTATION_PORTRAIT
-                ? getResources().getDimensionPixelSize(R.dimen.mobile_space) : 0;
         stage.setLayoutParams(stageParams);
         suggestions.resize();
         fullscreen.setContentDescription(
@@ -780,9 +879,14 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         boolean changed = v == null || !Objects.equals(shownVideoId, v.videoId);
         shownVideoId = v == null ? null : v.videoId;
         if (changed) {
+            if (gestures != null) gestures.cancel();
             suggestionsRequested = false;
             videoLikeCount = null;
             resetSuggestedPosition();
+            if (v != null && restoredWatchPosition != null && Objects.equals(restoredId, v.videoId)) {
+                restoreWatchPosition(restoredWatchPosition);
+                restoredWatchPosition = null;
+            }
             if (getContext() != null) MobileDialogActivity.dismissComments(getContext());
         }
         // Shared TV counter preferences can clear the model after metadata arrives.
@@ -795,6 +899,7 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         updateLikeButton();
         if (title != null && v != null) {
             title.setText(v.getTitleFull());
+            if (changed || v.authorImageUrl != null) setChannelIcon(v.authorImageUrl);
             meta.setText(videoMetadata(v));
             buttons.get(R.id.action_channel).setText(v.getAuthor());
         }
@@ -834,7 +939,7 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
     @Override
     public void showBackground(String url) {
         if (poster != null) {
-            Glide.with(this).load(url).into(poster);
+            Glide.with(this).asBitmap().load(url).into(poster);
             poster.setVisibility(View.VISIBLE);
         }
     }
@@ -932,7 +1037,7 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
                 image.setPadding(MobileUi.dp(requireContext(), 2), MobileUi.dp(requireContext(), 2), MobileUi.dp(requireContext(), 2), MobileUi.dp(requireContext(), 2));
                 chapterCards.add(image);
                 card.addView(image, new LinearLayout.LayoutParams(-1, MobileUi.dp(requireContext(), 72)));
-                Glide.with(this).load(chapter.cardImageUrl).into(image);
+                Glide.with(this).asBitmap().load(chapter.cardImageUrl).into(image);
                 TextView label = MobileUi.text(requireContext(), clock(chapter.startTimeMs) + "\n" + chapter.getTitle(), 12);
                 label.setPadding(0, MobileUi.dp(requireContext(), 6), 0, 0);
                 label.setMaxLines(3);
@@ -1001,9 +1106,14 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
         // Recommendation focus must not move the phone watch page after loading.
     }
 
+    void restoreWatchPosition(Bundle position) {
+        if (suggestions != null) suggestions.restorePosition(position);
+    }
+
     @Override
     public void resetSuggestedPosition() {
         if (suggestions != null) {
+            suggestions.restorePosition(null);
             androidx.recyclerview.widget.GridLayoutManager layout =
                     (androidx.recyclerview.widget.GridLayoutManager) suggestions.list.getLayoutManager();
             // The details header can be taller than the viewport; align its top.
@@ -1089,13 +1199,13 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
                 b.setText("CC");
                 b.setSelected(state == BUTTON_ON);
                 b.setContentDescription(
-                        state == BUTTON_ON ? "Turn captions off" : "Turn captions on");
+                        getString(state == BUTTON_ON ? R.string.mobile_watch_cc_off : R.string.mobile_watch_cc_on));
             } else if (id == R.id.action_thumbs_down) {
-                b.setContentDescription(a == null ? "Dislike" : a.getLabel1());
+                b.setContentDescription(a == null ? getString(R.string.mobile_watch_dislike) : a.getLabel1());
             } else if (id == R.id.action_thumbs_up) {
                 updateLikeButton();
             } else if (id == R.id.action_chat) {
-                b.setText(getString(R.string.mobile_watch_comments));
+                b.setText(getString(liveChat ? R.string.mobile_live_chat : R.string.mobile_watch_comments));
             } else if (id == R.id.action_subscribe) {
                 b.setText(getString(state == BUTTON_ON ? R.string.subscribed_to_channel : R.string.action_subscribe));
             } else if (a != null && a.getLabel1() != null && id != R.id.action_channel)
@@ -1135,8 +1245,14 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
 
     @Override
     public void setChannelIcon(String url) {
-        if (avatar != null && isAdded() && getView() != null)
-            Glide.with(this).load(url).circleCrop().into(avatar);
+        if (avatar == null || !isAdded() || getView() == null) return;
+        if (android.text.TextUtils.isEmpty(url)) {
+            Glide.with(this).clear(avatar);
+            avatar.setVisibility(View.GONE);
+        } else {
+            avatar.setVisibility(View.VISIBLE);
+            Glide.with(this).asBitmap().load(url).circleCrop().into(avatar);
+        }
     }
 
     @Override
@@ -1169,6 +1285,9 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
 
     @Override
     public void onPause() {
+        if (gestures != null) gestures.cancel();
+        if (playbackSession() != null && suggestions != null)
+            playbackSession().rememberWatchPosition(this, suggestions.savePosition());
         mPlaybackPresenter.onViewPaused();
         super.onPause();
     }
@@ -1203,6 +1322,7 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
             state.putString("videoData", getVideo().toString());
         }
         state.putLong("position", getPositionMs());
+        if (suggestions != null) state.putBundle("watchPosition", suggestions.savePosition());
     }
 
     @Override
@@ -1212,13 +1332,19 @@ public class MobilePlaybackFragment extends MobilePlayerEngine {
             chatReceiver.setCallback(null);
             chatReceiver = null;
         }
-        if (taps != null) taps.controller(null);
+        if (gestures != null) gestures.cancel();
+        gestures = null;
+        if (taps != null) taps.controller(null).onSingleTap(null);
+        surface.setOnTouchListener(null);
+        surface.setOnClickListener(null);
         overlay.player(null).playerView(null).performListener(null);
         storyboard.init(null, 0);
         if (bufferingIndicator != null) bufferingIndicator.release();
         if (debugManager != null) { debugManager.show(false); debugManager = null; }
         buttons.clear();
-        avatar = preview = poster = null;
+        avatar = preview = poster = commentAvatar = null;
+        commentText = null;
+        commentContent = null;
         seekPreview = null;
         dragging = false;
         previewRequest++;

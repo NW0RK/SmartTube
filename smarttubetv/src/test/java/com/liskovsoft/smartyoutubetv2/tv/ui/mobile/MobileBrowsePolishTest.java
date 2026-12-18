@@ -128,8 +128,8 @@ public class MobileBrowsePolishTest {
         LinearLayout navigation = new LinearLayout(c);
         MobileUi.addNavigation(navigation, tab);
         LinearLayout.LayoutParams spacing = (LinearLayout.LayoutParams) tab.getLayoutParams();
-        assertTrue(spacing.leftMargin > 0);
-        assertTrue(spacing.rightMargin > 0);
+        assertEquals(0, spacing.width);
+        assertEquals(1f, spacing.weight, 0f);
         assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, spacing.height);
         assertTrue(tab.getMinHeight() >= MobileUi.dp(c, 48));
         MobileUi.navigationState(tab, true);

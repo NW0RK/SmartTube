@@ -66,7 +66,10 @@ public class MobileCaptionsTest {
                                         .fromWithSelection(english.getTrack(), true));
                     }
                 };
-        MobilePlaybackFragment player = new MobilePlaybackFragment();
+        org.robolectric.android.controller.ServiceController<MobilePlaybackService> service =
+                org.robolectric.Robolectric.buildService(MobilePlaybackService.class).create();
+        MobilePlaybackSession player = ((MobilePlaybackService.LocalBinder)
+                service.get().onBind(new android.content.Intent())).session();
         player.mExoPlayerController = controller;
         player.surface = new com.google.android.exoplayer2.ui.PlayerView(context);
         com.google.android.exoplayer2.ui.SubtitleView view = player.surface.getSubtitleView();
@@ -87,5 +90,6 @@ public class MobileCaptionsTest {
         assertEquals(android.view.View.INVISIBLE, view.getVisibility());
         player.showSubtitles(true);
         assertEquals(android.view.View.VISIBLE, view.getVisibility());
+        service.destroy();
     }
 }
